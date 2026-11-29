@@ -121,3 +121,25 @@ test('the component catalog stays outside production dependencies and business f
   assert.match(result.errors.join('\n'), /dev must not import features/);
   assert.match(result.errors.join('\n'), /app must not import dev/);
 });
+
+test('classic host adapters enforce declared bridges without scanning strings or generated bundles', async t => {
+  const {checkHostAdapters} = await import('./frontend-architecture.mjs');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'yolu-host-check-'));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  for (const [file, source] of Object.entries({
+    'core/page-host.js': 'window.WorkHubLayout.render();',
+    'features/files/files.js': `window.WorkHubUI.render(); window['WorkHubLayout'].render(); window.WorkHubUndeclared();
+      // window.WorkHubComment
+      const example = "window.WorkHubExample"; import '@/features/files/private';`,
+    'ui/generated.js': 'window.WorkHubGenerated();',
+  })) {
+    await mkdir(path.dirname(path.join(root,file)),{recursive:true});
+    await writeFile(path.join(root,file),source);
+  }
+  const result = await checkHostAdapters(root,rules);
+  assert.equal(result.files,2);
+  assert.equal(result.errors.length,3);
+  assert.match(result.errors.join('\n'), /must not access host contract WorkHubLayout/);
+  assert.match(result.errors.join('\n'), /unregistered host contract WorkHubUndeclared/);
+  assert.match(result.errors.join('\n'), /host adapters must use public runtime bridges/);
+});

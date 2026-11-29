@@ -75,3 +75,8 @@ Shortcuts are handled centrally in `frontend/app/pane-layout/interactions/shortc
 - Corrupt or unsupported payloads degrade cleanly to a single empty pane. Deleted/missing conversations (`workhub:conversation-missing`) degrade only the affected pane to `{ type: "empty" }`.
 
 Failed backend layout writes retry with bounded backoff, and retry again when the network returns. The latest local state remains authoritative for the retry. Persistent failures show a local-save status with a manual retry action; successful synchronization clears it. Disposal cancels retry timers and prevents late callbacks from rearming them.
+
+Right-panel file selection does not reload a diff list merely because the host
+rerenders its event callbacks. Repeated selection with no state change skips
+persistence. Updating a tab to an existing file/view identity reuses that tab;
+working, staged, directory and execution-environment identities stay distinct.

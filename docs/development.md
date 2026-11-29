@@ -109,7 +109,10 @@ npm run desktop:check
 ```
 
 The shared request client and pane protocol live in `frontend/core`. `web:check`
-checks their types and enforces the module boundaries in `frontend/architecture.json`. Generate transport types with `npm run api:generate` after editing
+checks their types and enforces the module boundaries in `frontend/architecture.json`.
+The same gate scans handwritten `web/core` and `web/features` JavaScript for
+registered WorkHub bridge contracts and restricts host layout access to the page
+host. Generated bundles remain outside that adapter check. Generate transport types with `npm run api:generate` after editing
 `internal/apitypes`; CI rejects drift with `api:check`. The complete production
 build writes sizes and content hashes to `web/ui/build-manifest.json`.
 
@@ -146,6 +149,15 @@ go test -race ./internal/acp ./internal/codex ./internal/store ./internal/projec
 ```
 
 These checks use temporary repositories, local Git remotes, separate data directories and a deterministic Codex fixture. They do not establish that real model requests work. The exact Linux/macOS core matrix is in [.github/workflows/checks.yml](../.github/workflows/checks.yml).
+
+### Required memory integration
+
+Core checks run `node scripts/engram-core/test.mjs` in an independent job. This
+uses the packaging source lock, validates the pinned Engram protocol and legacy
+store compatibility, then runs the real MCP-to-SQLite integration with
+`YOLU_TEST_ENGRAM_CORE` and `YOLU_REQUIRE_ENGRAM_CORE=1`. A missing core fails this
+gate. Local `go test` retains the optional integration skip; use the script to
+exercise the required path without building a desktop installer.
 
 ### Real browser regression checks
 

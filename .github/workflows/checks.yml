@@ -86,5 +86,37 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/yolu-browser-backend" .
           YOLU_TEST_BINARY="$RUNNER_TEMP/yolu-browser-backend" npm run browser:test
+
+  ui-and-packaging:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+        id: dependencies
+      - name: Install browser test runtime
+        run: npx playwright install --with-deps chromium
       - run: npm run ui:test:browser
       - run: npm run desktop:check
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+
+  memory-integration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: npm ci
+      - run: npm run build
+      - name: Real MCP and pinned Engram Core integration
+        run: node scripts/engram-core/test.mjs
