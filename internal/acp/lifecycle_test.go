@@ -358,3 +358,75 @@ func TestStdioShutdownDeliversFinalResponse(t *testing.T) {
 	closeShutdownClient(t, f.client)
 	assertShutdownProcessesGone(t, f)
 }
+
+func TestStdioCallDeadlineUnblocksFullInput(t *testing.T) {
+	f := startShutdownFixture(t, context.Background(), "stubborn")
+	if err := f.client.Call(t.Context(), "block-input", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- f.client.Call(ctx, "large-request", map[string]any{"data": string(make([]byte, 1<<20))}, nil)
+	}()
+	select {
+	case err := <-result:
+		if err != context.DeadlineExceeded {
+			t.Fatalf("deadline error: %v", err)
+		}
+	case <-time.After(time.Second):
+		closeShutdownClient(t, f.client)
+		<-result
+		t.Fatal("request deadline did not unblock a full stdin pipe")
+	}
+	closeShutdownClient(t, f.client)
+	client := f.client.(*stdioClient)
+	client.mu.Lock()
+	pending := len(client.pending)
+	client.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("leaked %d pending calls", pending)
+	}
+	assertShutdownProcessesGone(t, f)
+}
+
+func TestWaitingWriterCancellationPreservesActiveWrite(t *testing.T) {
+	f := startShutdownFixture(t, context.Background(), "stubborn")
+	if err := f.client.Call(t.Context(), "block-input", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() {
+		first <- f.client.Call(ctx, "large-request", map[string]any{"data": string(make([]byte, 1<<20))}, nil)
+	}()
+	client := f.client.(*stdioClient)
+	deadline := time.Now().Add(time.Second)
+	for len(client.writeGate) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(client.writeGate) == 0 {
+		t.Fatal("first writer did not acquire transport")
+	}
+	waiting, end := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer end()
+	if err := f.client.Call(waiting, "waiting", nil, nil); err != context.DeadlineExceeded {
+		t.Fatalf("waiting writer: %v", err)
+	}
+	if client.ctx.Err() != nil {
+		t.Fatal("canceling a queued writer disconnected the active writer")
+	}
+	cancel()
+	select {
+	case err := <-first:
+		if err != context.Canceled {
+			t.Fatalf("active writer: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("active write leaked after cancellation")
+	}
+	closeShutdownClient(t, f.client)
+	assertShutdownProcessesGone(t, f)
+}
