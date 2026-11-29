@@ -57,7 +57,13 @@ func TestACPShutdownHelperProcess(t *testing.T) {
 			os.Exit(4)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, role+".pid"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+	// Publish readiness atomically: an observer must not read a just-created,
+	// still-empty PID file while this process is writing its contents.
+	pidFile := filepath.Join(dir, role+".pid")
+	if err := os.WriteFile(pidFile+".tmp", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		os.Exit(5)
+	}
+	if err := os.Rename(pidFile+".tmp", pidFile); err != nil {
 		os.Exit(5)
 	}
 	scan := bufio.NewScanner(os.Stdin)
