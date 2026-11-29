@@ -29,7 +29,8 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} runs the Cursor
  await settings.locator('#conversationDefaultModel').selectOption('fixture-model');
  await expect.poll(async()=>(await app.request('/api/settings/conversation-defaults?provider=cursor')).settings.model).toBe('fixture-model');
  await settings.getByRole('button',{name:'诊断',exact:true}).click();
- await expect(settings.locator('#cursorDiagnosticsResults')).toContainText('Cursor ACP 已连接并完成认证');
+ await expect(settings.locator('#cursorDiagnosticsResults')).toContainText('Cursor ACP 已连接');
+ await expect(settings.locator('#cursorDiagnosticsResults')).toContainText('已完成认证并成功读取对话列表');
  for(const width of [1440,760]){
   await page.setViewportSize({width,height:1000});
   await expect(settings.locator('#cursorDiagnosticsTitle')).toBeVisible();

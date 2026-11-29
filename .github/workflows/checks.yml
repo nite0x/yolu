@@ -17,6 +17,17 @@ env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
+  windows-acp:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: ACP process ownership and shutdown
+        run: go test ./internal/acp ./internal/cursor ./internal/agy
+
   macos:
     runs-on: macos-15
     timeout-minutes: 15

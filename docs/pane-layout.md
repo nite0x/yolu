@@ -31,7 +31,7 @@ File previews, directory browsing and Git diff views live in the shared right-ha
 - Default product constraints live in `DEFAULT_LAYOUT_CONSTRAINTS` (`maxPanes: 6`, `minPaneWidth: 360`, `minPaneHeight: 280`), independent of the tree model.
 - Split actions and edge drop zones that would violate minimum dimensions or the maximum pane count are disabled per direction.
 - Resizing a divider enforces the recursive minimum width/height of all descendant panes. Double-clicking a divider resets its ratio to `0.5`.
-- When the viewport shrinks below the active tree's usable split width or height, Yolu enters compact focus mode with `#workspaceNarrowPanes` without discarding the underlying split tree or ratios. Widening the window restores the layout automatically.
+- When any leaf would be smaller than the minimum dimensions at its saved ratio, Yolu enters compact focus mode with `#workspaceNarrowPanes` without discarding the underlying split tree or ratios. Widening the window restores the layout automatically.
 
 ## Creation, Drag-and-Drop and Split Controls
 
@@ -39,7 +39,15 @@ File previews, directory browsing and Git diff views live in the shared right-ha
 - **Sidebar drag-to-split**: Dragging any conversation row from the shared navigator onto the main stage (single-pane or multi-pane) previews Left, Right, Top, Bottom, or Center-Replace drop zones and automatically lays out or updates the split group.
 - **Pane-header split controls**: Conversation and empty-pane headers reuse `ConversationPaneButtons`: a primary Split button splits right and directly opens a new conversation draft inside the current group (inheriting project/directory context when available, otherwise using the default directory), and its direction menu offers right, down, left and up under the full layout constraints (`maxPanes: 6`, minimum pane size `360 × 280`).
 - **Sidebar highlighting**: Only members of the currently displayed multi-pane group are highlighted in the sidebar, each individually in its own project or list row, supporting cross-project splits naturally.
-- Sidebar conversation rows retain **Add to right split** up to three parallel panes. Closing a pane removes it from the active group without deleting the underlying conversation, and dissolves the group when only one pane remains.
+- Sidebar conversation rows use the same six-pane limit and directional space constraints as pane-header controls. **Add to right split** prefers the right side and falls back to a downward split when only vertical space is available. Closing a pane removes it from the active group without deleting the underlying conversation, and dissolves the group when only one pane remains.
+
+## Project Drag-to-Create
+
+- Drag a project title within the shared sidebar to reorder projects; drag the same title onto the conversation canvas to create a new conversation draft. Only the destination under the pointer commits, and Escape cancels without changing order or layout.
+- Edge drops create a pane in that direction. Center drops fill an empty pane or replace its visible reader while retaining the previous conversation and its draft. Existing close guards apply before any layout change.
+- Each drop creates an independent draft using the project's registered directory, project ID and execution environment. It uses normal conversation Agent defaults, even when the user's preferred creation kind is terminal. No Agent turn or worktree is started by the drop.
+- Invalid edges retain their directional preview with a disabled state; they never become center replacements. Internal moves, sidebar drops and split controls validate the same minimum dimensions, with a final validation at commit.
+- Moving an existing conversation commits membership changes only after validating the destination, preserving the source group if the operation fails.
 
 ## Keyboard Shortcuts
 
@@ -65,3 +73,5 @@ Shortcuts are handled centrally in `frontend/app/pane-layout/interactions/shortc
 - Legacy three-column state (`pages`/`sessions`, `widths`, `focused`) is migrated automatically to a horizontal binary tree.
 - Legacy saved `file` panes in historical split layouts are automatically migrated into independent right-panel tabs while stripping non-conversation panes from the conversation split tree.
 - Corrupt or unsupported payloads degrade cleanly to a single empty pane. Deleted/missing conversations (`workhub:conversation-missing`) degrade only the affected pane to `{ type: "empty" }`.
+
+Failed backend layout writes retry with bounded backoff, and retry again when the network returns. The latest local state remains authoritative for the retry. Persistent failures show a local-save status with a manual retry action; successful synchronization clears it. Disposal cancels retry timers and prevents late callbacks from rearming them.

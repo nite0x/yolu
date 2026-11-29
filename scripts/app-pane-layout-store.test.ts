@@ -349,3 +349,62 @@ test("implicit multi-pane groups preserve layouts across standalone switches and
   assert.equal(restored.rightPanel.tabs.length, 2)
   assert.equal(restored.rightPanel.activeTabId, tab1.id)
 })
+
+
+test("compact mode honors every nested leaf and saved ratio without mutating layout", () => {
+  const store = createPaneLayoutStore(createInitialLayout({type:"conversation",conversationId:"one"},"p1"))
+  store.split("p1","right",{newPaneId:"p2",splitId:"s1"})
+  store.split("p2","right",{newPaneId:"p3",splitId:"s2"})
+  const before=store.getLayout()
+  assert.equal(computeLayoutView(before,store.getInteraction(),{width:900,height:800}).isCompactFocusMode,true)
+  assert.equal(computeLayoutView(before,store.getInteraction(),{width:1440,height:800}).visiblePanes.length,3)
+  assert.equal(store.getLayout(),before)
+})
+
+test("failed layout saves retry the latest state without another edit and stop after disposal", {timeout:3000}, async () => {
+  let calls=0
+  let finish=()=>{}
+  const saved=new Promise<void>(resolve=>{finish=resolve})
+  const states:string[]=[]
+  const persistence=createPaneLayoutPersistence({debounceMs:0,retryDelaysMs:[5,5],writeLocal:()=>{},saveRemote:async()=>{if(++calls<3) throw new Error("offline")},onSaveStateChange:state=>{states.push(state);if(state==="saved")finish()}})
+  persistence.scheduleSave(createInitialLayout())
+  await saved
+  assert.equal(calls,3)
+  assert.equal(states.at(-1),"saved")
+  persistence.dispose()
+  const failures=createPaneLayoutPersistence({debounceMs:0,retryDelaysMs:[5],writeLocal:()=>{},saveRemote:async()=>{calls++;throw new Error("offline")}})
+  failures.scheduleSave(createInitialLayout())
+  await Promise.resolve()
+  failures.dispose()
+  const atDispose=calls
+  await new Promise(resolve=>setTimeout(resolve,20))
+  assert.equal(calls,atDispose)
+})
+
+
+test("moving a grouped conversation into a standalone pane evicts membership atomically", () => {
+  const store=createPaneLayoutStore(createInitialLayout({type:"conversation",conversationId:"one"},"p1"))
+  store.split("p1","right",{newPaneId:"p2",content:{type:"conversation",conversationId:"two"}})
+  store.activateStandalone({type:"empty"},"target")
+  const observed: boolean[]=[]
+  store.subscribe(()=>observed.push(store.findGroupForConversation("one")===null))
+  store.bindContent("target",{type:"conversation",conversationId:"one"})
+  assert.deepEqual(observed,[true])
+  assert.equal(store.findGroupForConversation("two"),null)
+})
+
+test("bounded save failures can be retried after network recovery without editing", async () => {
+  let calls=0, offline=true
+  const states:string[]=[]
+  const persistence=createPaneLayoutPersistence({debounceMs:0,retryDelaysMs:[],writeLocal:()=>{},saveRemote:async()=>{calls++;if(offline) throw new Error("offline")},onSaveStateChange:state=>states.push(state)})
+  const layout=createInitialLayout()
+  persistence.scheduleSave(layout)
+  await new Promise(resolve=>setTimeout(resolve,5))
+  assert.equal(states.at(-1),"failed")
+  offline=false
+  persistence.retry()
+  await new Promise(resolve=>setTimeout(resolve,5))
+  assert.equal(calls,2)
+  assert.equal(states.at(-1),"saved")
+  persistence.dispose()
+})

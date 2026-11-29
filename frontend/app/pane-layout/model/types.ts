@@ -10,6 +10,7 @@ export interface DropTarget {
   targetPaneId: string
   zone: DropZone
   previewRect: NormalizedRect
+  allowed?: boolean
 }
 
 export interface PaneContextHint {

@@ -85,13 +85,14 @@ func OpenACP(ctx context.Context, flags ...string) (acp.Client, acp.InitializeRe
 	if err == nil && result.ProtocolVersion != acp.ProtocolVersion {
 		err = fmt.Errorf("Cursor ACP 协议版本不兼容：%d", result.ProtocolVersion)
 	}
-	if err == nil {
-		err = client.Call(initCtx, "authenticate", map[string]any{"methodId": "cursor_login"}, nil)
-	}
 	if err != nil {
 		client.Close()
-		return nil, result, fmt.Errorf("初始化或认证 Cursor ACP 失败（请运行 cursor-agent login）：%w", err)
+		return nil, result, fmt.Errorf("初始化 Cursor ACP 失败：%w", err)
 	}
+	// Cursor loads existing credentials at startup. Calling authenticate with
+	// cursor_login starts a browser login when signed out, including during
+	// background discovery. Let session RPCs report auth-required instead;
+	// interactive login belongs to the user's explicit cursor-agent login.
 	return client, result, nil
 }
 

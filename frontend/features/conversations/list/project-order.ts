@@ -1,5 +1,6 @@
 import {uiText} from "@/shared/i18n"
 import type {ConversationGroup} from "./tree"
+import type {ProjectDragContext} from "@/core/page-protocol"
 
 const signalKey = "workhub:conversation-project-order:v1"
 const titleSelector = "[data-project-reorder]"
@@ -86,7 +87,14 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
     if (adjacent) move(key, adjacent.key, down, true)
   })
 
-  let drag: {pointerId: number; key: string; section: HTMLElement; point: Point; started: boolean} | undefined
+  let drag: {pointerId: number; key: string; section: HTMLElement; point: Point; started: boolean; project?: ProjectDragContext} | undefined
+  function notifyProjectDrag(phase: "start" | "move" | "end" | "cancel", point?: Point) {
+    if (!drag?.project) return
+    window.dispatchEvent(new window.CustomEvent("workhub:project-drag", {detail: {
+      phase, ...(phase === "start" ? {project: drag.project} : {}),
+      ...(point ? {clientX: point.clientX, clientY: point.clientY} : {}),
+    }}))
+  }
   let destination: DropTarget | undefined
   let scrollFrame = 0
   let suppressClick = false
@@ -131,8 +139,9 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
     list.scrollTop += Math.round(offset / 3)
     if (list.scrollTop !== previous) scrollFrame = window.requestAnimationFrame(scrollNearEdge)
   }
-  function endDrag() {
+  function endDrag(cancelled = true) {
     if (!drag) return
+    if (cancelled && drag.started) notifyProjectDrag("cancel")
     const current = drag
     drag = undefined
     current.section.removeAttribute("data-project-dragging")
@@ -144,10 +153,14 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
   list.addEventListener("pointerdown", event => {
     if (event.button !== 0 || drag) return
     suppressClick = false
-    const title = (event.target as Element).closest(titleSelector)
+    const title = (event.target as Element).closest(`${titleSelector}, [data-project-drag]`)
     const section = title?.closest<HTMLElement>(projectSelector)
     const key = section?.dataset.conversationGroup
-    if (section && key) drag = {pointerId: event.pointerId, key, section, point: event, started: false}
+    if (section && key) {
+      const group = groups().visible.find(group => group.key === key)
+      const project = title?.hasAttribute("data-project-drag") && group?.projectID && group.projectPath ? {id: group.projectID, cwd: group.projectPath, environment: group.environment || "local", name: group.name} : undefined
+      drag = {pointerId: event.pointerId, key, section, point: event, started: false, project}
+    }
   })
   window.addEventListener("pointermove", event => {
     if (!drag || event.pointerId !== drag.pointerId) return
@@ -157,8 +170,10 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
       suppressClick = true
       drag.section.setAttribute("data-project-dragging", "")
       list.setPointerCapture?.(event.pointerId)
+      notifyProjectDrag("start", event)
     }
     drag.point = event
+    notifyProjectDrag("move", event)
     showDropTarget(dropTarget(event, drag.key))
     if (!scrollFrame) scrollFrame = window.requestAnimationFrame(scrollNearEdge)
   })
@@ -169,7 +184,8 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
     if (!drag || event.pointerId !== drag.pointerId) return
     const {key, started} = drag
     const target = started ? dropTarget(event, key) : undefined
-    endDrag()
+    if (started) notifyProjectDrag(target ? "cancel" : "end", event)
+    endDrag(false)
     if (target) move(key, target.key, target.after)
   })
   window.addEventListener("pointercancel", event => {
@@ -181,8 +197,8 @@ export function createConversationProjectOrdering({list, status, initialOrder, g
   window.addEventListener("keydown", event => {
     if (event.key === "Escape") endDrag()
   })
-  window.addEventListener("blur", endDrag)
-  window.addEventListener("pagehide", endDrag)
+  window.addEventListener("blur", () => endDrag())
+  window.addEventListener("pagehide", () => endDrag())
 
   return { get order() { return saved } }
 }

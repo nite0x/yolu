@@ -11,8 +11,8 @@ import {LayoutRoot, type LayoutRootProps} from "@/app/pane-layout/components/lay
 import {resolveDropTarget} from "@/app/pane-layout/interactions/drag-and-drop"
 import {matchPaneShortcut} from "@/app/pane-layout/interactions/shortcuts"
 import {findGroupForConversation, isMultiPaneLayout} from "@/app/pane-layout/model/groups"
-import {createInitialLayout} from "@/app/pane-layout/model/operations"
-import {canSplitPaneInDirection, countPanes, findPane, findPaneByConversationId, listPanes} from "@/app/pane-layout/model/tree"
+import {createInitialLayout, movePane} from "@/app/pane-layout/model/operations"
+import {canSplitPaneInDirection, countPanes, findPane, findPaneByConversationId, listPanes, layoutFitsViewport} from "@/app/pane-layout/model/tree"
 import {resourceContent, resourceSnapshot, resourceIdentity} from "@/app/pane-layout/model/content"
 import {DEFAULT_LAYOUT_CONSTRAINTS} from "@/app/pane-layout/model/types"
 import {createPaneLayoutPersistence} from "@/app/pane-layout/persistence/serializer"
@@ -162,6 +162,8 @@ export const paneLayout = {
   resourceSnapshot,
   resourceIdentity,
   createInitialLayout,
+  movePane,
+  layoutFitsViewport,
   createStore: createPaneLayoutStore,
   createPersistence: createPaneLayoutPersistence,
   computeLayoutView,

@@ -8,15 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
-	maxFrameBytes = 64 << 20
-	maxEventQueue = 65536
+	maxFrameBytes       = 64 << 20
+	maxEventQueue       = 65536
+	stdioExitGrace      = time.Second
+	stdioTerminateGrace = 500 * time.Millisecond
+	stdioDrainGrace     = 100 * time.Millisecond
 )
 
 type Client interface {
@@ -34,14 +39,22 @@ type rpcResponse struct {
 }
 
 type stdioClient struct {
-	cmd     *exec.Cmd
-	in      io.WriteCloser
-	cancel  context.CancelFunc
-	ctx     context.Context
-	mu      sync.Mutex
-	writeMu sync.Mutex
-	seq     int
-	pending map[string]chan rpcResponse
+	cmd        *exec.Cmd
+	in         io.WriteCloser
+	out        io.ReadCloser
+	stderr     io.ReadCloser
+	tree       *processTree
+	shutdown   chan struct{}
+	done       chan struct{}
+	waitDone   chan struct{}
+	readDone   chan struct{}
+	stderrDone chan struct{}
+	cancel     context.CancelFunc
+	ctx        context.Context
+	mu         sync.Mutex
+	writeMu    sync.Mutex
+	seq        int
+	pending    map[string]chan rpcResponse
 
 	eventMu     sync.Mutex
 	eventQueue  []Message
@@ -53,43 +66,104 @@ type stdioClient struct {
 }
 
 func StartStdio(parent context.Context, cmd *exec.Cmd) (Client, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(parent)
+	// Own cancellation here: CommandContext's default Kill only stops the
+	// leader and races the EOF grace period. Own the output pipes as well, so
+	// Wait neither truncates stdout nor hangs on a descendant holding stderr.
+	cmd.Cancel = nil
+	cmd.WaitDelay = 0
+	tree, err := prepareProcessTree(cmd)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			tree.close()
+		}
+	}()
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	out, err := cmd.StdoutPipe()
+	out, outWriter, err := os.Pipe()
 	if err != nil {
 		_ = in.Close()
 		cancel()
 		return nil, err
 	}
-	c := &stdioClient{
-		cmd:       cmd,
-		in:        in,
-		cancel:    cancel,
-		ctx:       ctx,
-		pending:   map[string]chan rpcResponse{},
-		eventWake: make(chan struct{}, 1),
-		events:    make(chan Message, 256),
+	if cmd.Stdout != nil {
+		in.Close()
+		out.Close()
+		outWriter.Close()
+		cancel()
+		return nil, errors.New("ACP stdout is already configured")
 	}
-	if cmd.Stderr == nil {
-		cmd.Stderr = &cappedBuffer{buf: &c.stderrTail, mu: &c.mu, limit: 8192}
-	}
-	if err := cmd.Start(); err != nil {
-		_ = in.Close()
+	stderr, stderrWriter, err := os.Pipe()
+	if err != nil {
+		in.Close()
+		out.Close()
+		outWriter.Close()
 		cancel()
 		return nil, err
 	}
-	go func() {
-		<-ctx.Done()
-		if cmd.Process != nil {
+	c := &stdioClient{
+		cmd:        cmd,
+		in:         in,
+		out:        out,
+		stderr:     stderr,
+		tree:       tree,
+		shutdown:   make(chan struct{}),
+		done:       make(chan struct{}),
+		waitDone:   make(chan struct{}),
+		readDone:   make(chan struct{}),
+		stderrDone: make(chan struct{}),
+		cancel:     cancel,
+		ctx:        ctx,
+		pending:    map[string]chan rpcResponse{},
+		eventWake:  make(chan struct{}, 1),
+		events:     make(chan Message, 256),
+	}
+	stderrTarget := cmd.Stderr
+	if stderrTarget == nil {
+		stderrTarget = &cappedBuffer{buf: &c.stderrTail, mu: &c.mu, limit: 8192}
+	}
+	cmd.Stdout, cmd.Stderr = outWriter, stderrWriter
+	err = cmd.Start()
+	outWriter.Close()
+	stderrWriter.Close()
+	if err == nil {
+		err = tree.attach()
+		if err != nil {
+			tree.kill()
 			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 		}
+	}
+	if err != nil {
+		_ = in.Close()
+		_ = out.Close()
+		_ = stderr.Close()
+		cancel()
+		return nil, err
+	}
+	started = true
+	go func() {
+		defer close(c.stderrDone)
+		_, _ = io.Copy(stderrTarget, stderr)
+	}()
+	go func() {
+		_ = cmd.Wait()
+		close(c.waitDone)
 	}()
 	go c.pumpEvents()
 	go c.readLoop(out)
+	go c.manageProcess()
 	return c, nil
 }
 
@@ -109,11 +183,60 @@ func Initialize(ctx context.Context, c Client, info ClientInfo) (InitializeResul
 func (c *stdioClient) Events() <-chan Message { return c.events }
 
 func (c *stdioClient) Close() {
-	c.once.Do(func() {
-		c.cancel()
-		_ = c.in.Close()
-		_ = c.cmd.Wait()
-	})
+	c.requestClose()
+	<-c.done
+}
+
+func (c *stdioClient) requestClose() {
+	c.once.Do(func() { close(c.shutdown) })
+}
+
+func (c *stdioClient) manageProcess() {
+	defer close(c.done)
+	defer c.tree.close()
+	select {
+	case <-c.shutdown:
+	case <-c.ctx.Done():
+	case <-c.waitDone:
+		// A final response can still be buffered after the process exits.
+		// Give the reader a bounded chance to deliver it before disconnecting.
+		waitStdioDrain(c.readDone)
+	}
+	c.cancel()
+	_ = c.in.Close() // EOF lets the agent shut down its own MCP clients first.
+	grace := time.NewTimer(stdioExitGrace)
+	select {
+	case <-c.waitDone:
+	case <-grace.C:
+	}
+	grace.Stop()
+	// The leader can already be gone while its MCP children retain our pipes.
+	// The OS ownership boundary survives that exit; do not walk by parent PID.
+	c.tree.terminate()
+	deadline := time.Now().Add(stdioTerminateGrace)
+	for c.tree.running() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	c.tree.kill()
+	_ = c.cmd.Process.Kill()
+	<-c.waitDone
+	waitStdioDrain(c.readDone)
+	waitStdioDrain(c.stderrDone)
+	// Detached/shared daemons may legitimately retain a pipe. They do not own
+	// this connection's lifetime, and must not hold Close or readers forever.
+	_ = c.out.Close()
+	_ = c.stderr.Close()
+	<-c.readDone
+	<-c.stderrDone
+}
+
+func waitStdioDrain(done <-chan struct{}) {
+	timer := time.NewTimer(stdioDrainGrace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
 
 func (c *stdioClient) write(payload any) error {
@@ -164,8 +287,7 @@ func (c *stdioClient) Call(ctx context.Context, method string, params any, resul
 	if err := c.write(req); err != nil {
 		return err
 	}
-	select {
-	case resp := <-ch:
+	response := func(resp rpcResponse) error {
 		if resp.Err != nil {
 			return resp.Err
 		}
@@ -173,9 +295,18 @@ func (c *stdioClient) Call(ctx context.Context, method string, params any, resul
 			return nil
 		}
 		return json.Unmarshal(resp.Result, result)
+	}
+	select {
+	case resp := <-ch:
+		return response(resp)
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.ctx.Done():
+		select {
+		case resp := <-ch:
+			return response(resp)
+		default:
+		}
 		return c.closedError()
 	}
 }
@@ -249,9 +380,10 @@ func (c *stdioClient) pumpEvents() {
 }
 
 func (c *stdioClient) readLoop(out io.Reader) {
+	defer close(c.readDone)
 	defer c.closeEvents()
 	defer c.failPending()
-	defer c.cancel()
+	defer c.requestClose()
 	reader := bufio.NewReaderSize(out, 64*1024)
 	for {
 		raw, err := readJSONLine(reader, maxFrameBytes)

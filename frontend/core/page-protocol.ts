@@ -5,13 +5,19 @@ export interface PageSnapshot {
   environment?: string
   title?: string
   kind?: string
-  conversation?: {selected?: string | null; creating?: boolean; creatingYoluAssistant?: boolean; draftExecution?: "local" | "cloud"; scope?: object; directory?: string; creationDirectory?: string; environmentFilter?: string; pane?: string; session?: unknown; creationBindings?: unknown; creationLocalDirectories?: unknown} | null
+  conversation?: {draftId?: string; selected?: string | null; creating?: boolean; creatingYoluAssistant?: boolean; draftExecution?: "local" | "cloud"; scope?: object; directory?: string; creationDirectory?: string; environmentFilter?: string; pane?: string; session?: unknown; creationBindings?: unknown; creationLocalDirectories?: unknown} | null
   terminal?: {id?: string; cwd?: string; projectID?: string; sessionID?: string; bindingID?: string}
   file?: {cwd: string; path?: string; projectId?: string; sessionId?: string; bindingId?: string; line?: number; git?: boolean; mode?: 'all' | 'working' | 'index'}
   context?: string
   draftTitle?: string
   status?: string
   sessionEnvironment?: string
+}
+export interface ProjectDragContext {
+  id: string
+  cwd: string
+  environment: string
+  name: string
 }
 export interface PageMessages {
   'workhub:page-ready': object
@@ -32,6 +38,7 @@ export interface PageMessages {
   'workhub:page-pane-command': {command: 'close' | 'zoom' | 'split-left' | 'split-right' | 'split-up' | 'split-down'}
   'workhub:page-pane-drag': {phase: 'start' | 'move' | 'end' | 'cancel'; clientX?: number; clientY?: number}
   'workhub:conversation-drag': {phase: 'start' | 'move' | 'end' | 'cancel'; snapshot?: PageSnapshot; clientX?: number; clientY?: number}
+  'workhub:project-drag': {phase: 'start' | 'move' | 'end' | 'cancel'; project?: ProjectDragContext; clientX?: number; clientY?: number}
   'workhub:conversation-missing': {sessionId: string; environment?: string}
   'workhub:navigation-modal': {open: boolean}
   'workhub:navigation-route': {route: string}
@@ -60,7 +67,7 @@ export function isPageSnapshot(value: unknown): value is PageSnapshot {
   if (value.route === '/files' && value.file === undefined) return false
   if (value.conversation != null) {
     const view = value.conversation
-    if (!record(view) || !optional(view.selected, v => v === null || string(v)) || !optional(view.creating, bool) || !optional(view.creatingYoluAssistant, bool) || !optional(view.draftExecution, v => v === 'local' || v === 'cloud')) return false
+    if (!record(view) || !optional(view.draftId, string) || !optional(view.selected, v => v === null || string(v)) || !optional(view.creating, bool) || !optional(view.creatingYoluAssistant, bool) || !optional(view.draftExecution, v => v === 'local' || v === 'cloud')) return false
     if (view.scope !== undefined && (!record(view.scope) || !['all', 'project', 'directory'].includes(String(view.scope.kind)))) return false
   }
   const terminal = value.terminal
@@ -86,6 +93,10 @@ export function readPageMessage(value: unknown): PageMessage | null {
     case 'workhub:page-pane-command': valid = ['close', 'zoom', 'split-left', 'split-right', 'split-up', 'split-down'].includes(String(value.command)); break
     case 'workhub:page-pane-drag': valid = ['start', 'move', 'end', 'cancel'].includes(String(value.phase)) && optional(value.clientX, finite) && optional(value.clientY, finite); break
     case 'workhub:conversation-drag': valid = ['start', 'move', 'end', 'cancel'].includes(String(value.phase)) && optional(value.snapshot, isPageSnapshot) && optional(value.clientX, finite) && optional(value.clientY, finite); break
+    case 'workhub:project-drag': valid = ['start', 'move', 'end', 'cancel'].includes(String(value.phase))
+      && (value.phase !== 'start' || record(value.project))
+      && optional(value.project, project => record(project) && ['id', 'cwd', 'environment', 'name'].every(key => string(project[key]) && project[key].trim().length > 0))
+      && optional(value.clientX, finite) && optional(value.clientY, finite); break
     case 'workhub:conversation-missing': valid = string(value.sessionId) && optional(value.environment, string); break
     case 'workhub:navigation-modal': valid = bool(value.open); break
     case 'workhub:navigation-route': case 'workhub:page-navigate': valid = route(value.route); break

@@ -52,13 +52,12 @@ export function resolveDropTarget(
 
     const localX = rect.width > 0 ? (nx - rect.x) / rect.width : 0.5
     const localY = rect.height > 0 ? (ny - rect.y) / rect.height : 0.5
-    let zone = classifyDropZone(localX, localY)
-    if (zone !== "center" && options?.canSplitZone && !options.canSplitZone(paneId, zone)) {
-      zone = "center"
-    }
+    const zone = classifyDropZone(localX, localY)
+    const allowed = zone === "center" || !options?.canSplitZone || options.canSplitZone(paneId, zone)
     return {
       targetPaneId: paneId,
       zone,
+      ...(allowed ? {} : {allowed: false}),
       previewRect: computeDropPreviewRect(rect, zone),
     }
   }

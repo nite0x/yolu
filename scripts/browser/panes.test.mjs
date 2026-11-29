@@ -1,0 +1,90 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {readFile, mkdir} from 'node:fs/promises';
+import {chromium, expect} from '@playwright/test';
+import {startBrowserApp} from '../fixtures/browser-app.mjs';
+
+for (const entry of ['browser','desktop-chrome']) test(`${entry} project title drag creates a project conversation and preserves drafts through compact mode`, {timeout:90000}, async t => {
+  assert(process.env.YOLU_TEST_BINARY, 'Build the embedded frontend and backend first.');
+  const app=await startBrowserApp(path.resolve(process.env.YOLU_TEST_BINARY),path.resolve('bin'));
+  t.after(()=>app.close());
+  const browser=await chromium.launch({headless:true,...(process.env.YOLU_BROWSER_EXECUTABLE?{executablePath:process.env.YOLU_BROWSER_EXECUTABLE}:{})});
+  t.after(()=>browser.close());
+  const context=await browser.newContext({viewport:{width:1800,height:1000},locale:'zh-CN'});
+  if(entry==='desktop-chrome') {
+    const chrome=await readFile(new URL('../../src-tauri/src/window-chrome.js',import.meta.url),'utf8');
+    await context.addInitScript({content:chrome+'("windows");'});
+  }
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(12000);
+  const nav=page.frameLocator('iframe.workspace-navigation-frame');
+  await page.goto(app.url);
+  await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy','false');
+  await nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
+  const frames=page.locator('iframe.workspace-page:visible');
+  await expect(frames).toHaveCount(1);
+  const initialFrame=await frames.first().elementHandle();
+  const drag=async(zone,{cancel=false}={})=>{
+    const title=nav.locator('[data-project-drag]').first();
+    const source=await title.boundingBox();
+    const box=await page.locator('#workspacePages').boundingBox();
+    assert(source&&box);
+    const x=zone==='right'?box.x+box.width-12:box.x+box.width*0.75;
+    const y=box.y+box.height*0.5;
+    await page.mouse.move(source.x+source.width/2,source.y+source.height/2);
+    await page.mouse.down();
+    await page.mouse.move(source.x+source.width/2+10,source.y+source.height/2,{steps:2});
+    await page.mouse.move(x,y,{steps:12});
+    const preview=page.locator('.pane-layout-drop-preview');
+    await expect(preview).toHaveAttribute('data-zone',zone);
+    await expect(preview).toContainText('Browser fixture');
+    if(cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+  };
+  // Escape cancels the same gesture without sorting or creating a draft.
+  await drag('right',{cancel:true});
+  await expect(frames).toHaveCount(1);
+  await drag('right');
+  await expect(frames).toHaveCount(2);
+  const draft=frames.nth(1).contentFrame();
+  const editor=draft.locator('textarea.aui-composer-input');
+  await expect(editor).toBeVisible();
+  await editor.fill('preserved project draft');
+  const draftElement=await frames.nth(1).elementHandle();
+  await drag('center');
+  await expect(frames).toHaveCount(2);
+  assert(await initialFrame.evaluate(node=>node.isConnected));
+  assert(await draftElement.evaluate(node=>node.isConnected&&node.hidden));
+  const newDraft=frames.nth(1).contentFrame();
+  const newEditor=newDraft.locator('textarea.aui-composer-input');
+  await expect(newEditor).toHaveValue('');
+  const created=page.waitForResponse(response=>response.url().endsWith('/api/sessions/new'));
+  await newEditor.fill('Project drop end-to-end');
+  await newEditor.press('Enter');
+  const response=await created;
+  assert(response.ok(),await response.text());
+  const request=response.request().postDataJSON();
+  assert.equal(request.project_id,app.project.id);
+  assert.equal(request.cwd,app.repository);
+  assert.equal(request.text,'Project drop end-to-end');
+  const result=await response.json();
+  const bindings=await app.request(`/api/sessions/${result.session.id}/bindings`);
+  const primary=bindings.bindings.find(binding=>binding.role==='primary');
+  assert.equal(primary.project_id,app.project.id);
+  assert.equal(primary.directory,app.repository);
+  await expect(newDraft.getByText('Reviewed the selected directory.',{exact:true})).toBeVisible();
+  await page.setViewportSize({width:900,height:1000});
+  await expect(page.locator('#workspaceNarrowPanes')).toBeVisible();
+  await expect(frames).toHaveCount(1);
+  await page.setViewportSize({width:1800,height:1000});
+  await expect(frames).toHaveCount(2);
+  if(process.env.YOLU_TEST_ARTIFACT_DIR) {
+    await mkdir(process.env.YOLU_TEST_ARTIFACT_DIR,{recursive:true});
+    await page.screenshot({path:path.join(process.env.YOLU_TEST_ARTIFACT_DIR,`${entry}-project-drop.png`)});
+  }
+  assert.deepEqual(errors,[]);
+});

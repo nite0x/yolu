@@ -2899,7 +2899,7 @@ test('search group overrides preserve saved expansion, explain matches and suppo
   assert.equal(session().querySelector('.session-browser-item-search-match').textContent,'分支 · feature/workspace');
   toggleAll.click();
   assert.equal(group('App').getAttribute('aria-expanded'),'false');
-  assert.match(group('App').getAttribute('aria-description'),/^当前对话所在项目 · \d+ 个对话$/);
+  assert.match(group('App').getAttribute('aria-description'),/^当前对话所在项目 · \d+ 个对话 · 拖动标题排序或拖到面板新建对话；Alt 加上、下方向键排序$/);
   assert.equal(session(),null);
   nav.$('#sessionBrowserSearch').focus(); move('ArrowDown');
   assert.equal(nav.document.activeElement,group('App'));

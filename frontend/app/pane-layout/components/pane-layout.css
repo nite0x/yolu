@@ -1,5 +1,11 @@
 @import "../../../shared/ui/pane-actions.css";
 
+.pane-layout-drop-preview[data-disabled] {
+  border-color: var(--yolu-danger, #b42318);
+  background: var(--yolu-canvas);
+  cursor: not-allowed;
+}
+
 .pane-layout-root {
   position: absolute;
   inset: 0;
@@ -529,6 +535,10 @@
 }
 
 .pane-layout-drop-badge {
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--yolu-primary, #1f5f5a);

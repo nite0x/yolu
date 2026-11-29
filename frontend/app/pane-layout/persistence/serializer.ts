@@ -298,6 +298,8 @@ export interface SaveRemoteOptions {
 export interface PaneLayoutPersistenceOptions {
   context?: string
   debounceMs?: number
+  retryDelaysMs?: readonly number[]
+  onSaveStateChange?: (state: "saved" | "retrying" | "failed") => void
   now?: () => number
   readLocal?: (key: string) => string | null
   writeLocal?: (key: string, value: string) => void
@@ -324,6 +326,7 @@ export interface PaneLayoutPersistence {
     extras?: SerializePaneLayoutExtras,
   ) => void
   flush: () => void
+  retry: () => void
   dispose: () => void
 }
 
@@ -359,17 +362,41 @@ export function createPaneLayoutPersistence(
     })
 
   let timer: ReturnType<typeof setTimeout> | undefined
-  let pending: {
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let retryAttempt = 0
+  let disposed = false
+  const retryDelays = options.retryDelaysMs ?? [1000, 2000, 4000]
+  type PendingLayout = {
     layout: PaneLayout
     conversations?: Record<string, PersistedConversationMeta>
     extras?: SerializePaneLayoutExtras
-  } | null = null
+  }
+  let pending: PendingLayout | null = null
+  let latest: PendingLayout | null = null
   let lastLocalSignature = ""
   let lastRemoteSignature = ""
   let lastRemoteTimestamp = 0
   let latestRemoteTimestamp = 0
   let lastTimestamp = 0
   let writeChain = Promise.resolve()
+
+  function clearRetry() {
+    if (retryTimer !== undefined) clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+  function retryLatest() {
+    if (disposed || !latest) return
+    clearRetry()
+    const next = latest
+    commitNow(next.layout, next.conversations, next.extras)
+  }
+  function failed(timestamp: number) {
+    if (disposed || timestamp !== latestRemoteTimestamp) return
+    clearRetry()
+    const delay = retryDelays[retryAttempt++]
+    options.onSaveStateChange?.(delay === undefined ? "failed" : "retrying")
+    if (delay !== undefined) retryTimer = setTimeout(retryLatest, delay)
+  }
 
   function nextTimestamp(): number {
     const candidate = now()
@@ -383,6 +410,8 @@ export function createPaneLayoutPersistence(
     extras?: SerializePaneLayoutExtras,
     keepalive = false,
   ) {
+    if (disposed) return
+    latest = {layout, conversations, extras}
     const signature = serializePaneLayout(layout, context, conversations, undefined, extras)
     const needsLocal = signature !== lastLocalSignature
     const needsRemote =
@@ -404,13 +433,16 @@ export function createPaneLayoutPersistence(
         if (timestamp <= lastRemoteTimestamp) return
         lastRemoteTimestamp = timestamp
         lastRemoteSignature = signature
+        if (!disposed && timestamp === latestRemoteTimestamp) {
+          clearRetry()
+          retryAttempt = 0
+          options.onSaveStateChange?.("saved")
+        }
       }
       if (keepalive) {
         void saveFn(context, parsed, { keepalive: true }).then(
           acknowledge,
-          () => {
-            /* Keep lastRemoteSignature unset so a future save retries. */
-          },
+          () => failed(timestamp),
         )
       } else {
         writeChain = writeChain.then(async () => {
@@ -419,7 +451,7 @@ export function createPaneLayoutPersistence(
             await saveFn(context, parsed, { keepalive: false })
             acknowledge()
           } catch {
-            /* Local cache retains layout; next change will retry backend persistence. */
+            failed(timestamp)
           }
         })
       }
@@ -453,6 +485,7 @@ export function createPaneLayoutPersistence(
           activeGroupId: chosen.parsed.activeGroupId,
           rightPanel: chosen.parsed.rightPanel,
         }
+        latest = {layout: chosen.parsed.layout, conversations: chosen.parsed.conversations, extras}
         const signature = serializePaneLayout(
           chosen.parsed.layout,
           context,
@@ -501,7 +534,11 @@ export function createPaneLayoutPersistence(
       }
     },
     scheduleSave(layout, conversations, extras) {
+      if (disposed) return
+      clearRetry()
+      retryAttempt = 0
       pending = { layout, conversations, extras }
+      latest = pending
       if (timer !== undefined) clearTimeout(timer)
       if (debounceMs <= 0) {
         const next = pending
@@ -522,17 +559,29 @@ export function createPaneLayoutPersistence(
         clearTimeout(timer)
         timer = undefined
       }
-      if (!pending) return
-      const next = pending
+      clearRetry()
+      if (!pending && !latest) return
+      const next = pending ?? latest
       pending = null
-      commitNow(next.layout, next.conversations, next.extras, true)
+      if (next) commitNow(next.layout, next.conversations, next.extras, true)
+    },
+    retry() {
+      retryAttempt = 0
+      // A debounced edit supersedes any previous remote failure.
+      if (timer !== undefined) clearTimeout(timer)
+      timer = undefined
+      pending = null
+      retryLatest()
     },
     dispose() {
+      disposed = true
+      clearRetry()
       if (timer !== undefined) {
         clearTimeout(timer)
         timer = undefined
       }
       pending = null
+      latest = null
     },
   }
 }

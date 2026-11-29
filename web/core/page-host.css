@@ -173,3 +173,23 @@ html[data-workhub-desktop] .workspace-right-panel-resize { top: var(--workspace-
   }
   .workspace-shared-navigation[data-modal] { background: var(--yolu-sidebar); }
 }
+/* Only visible while the local layout has not reached backend storage. */
+.workspace-layout-save-status:not([hidden]) {
+  position: fixed;
+  top: 44px;
+  right: 12px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--yolu-border);
+  border-radius: var(--yolu-chip-radius);
+  background: var(--yolu-surface);
+  color: var(--yolu-muted-ink);
+  font-size: var(--yolu-font-size-label);
+}
+.workspace-layout-save-status button {
+  color: var(--yolu-primary);
+}

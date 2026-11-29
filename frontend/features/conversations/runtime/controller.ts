@@ -13,12 +13,13 @@ import {reuseValue} from "./state"
 
 export type {ChatOptions, SessionTarget, Snapshot} from "./contracts";
 // Existing conversations are shared across every entry point. Only unsent
-// drafts are scoped to their creation target.
+// drafts are scoped to their creation target, with an independent identity for
+// explicitly created parallel drafts. Legacy target-scoped keys stay readable.
 export const conversationKey = (options: ChatOptions, session: string | null = options.session?.id || null) => {
   const draftTarget = options.draftTarget || options.target;
   return JSON.stringify(session
     ? [options.environment, "session", session]
-    : [options.environment, "draft", options.target?.yolu_assistant ? "yolu-assistant" : "", draftTarget?.project_id || "", draftTarget?.cwd || ""]);
+    : [options.environment, "draft", options.target?.yolu_assistant ? "yolu-assistant" : "", draftTarget?.project_id || "", draftTarget?.cwd || "", ...(options.draftId ? [options.draftId] : [])]);
 };
 export class ChatController {
   reading: DraftRecord['reading'] = {top: 0, bottom: true, anchor: "", offset: 0};

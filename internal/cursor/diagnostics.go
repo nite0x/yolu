@@ -41,15 +41,19 @@ func Diagnose(ctx context.Context, open func(context.Context, ...string) (acp.Cl
 	defer cancel()
 	client, init, err := open(probeCtx)
 	if err != nil {
-		check("acp", "ACP 协议握手与认证", "error", err.Error(), "请运行 cursor-agent login 完成登录，并确认版本支持 ACP。")
+		check("acp", "ACP 协议握手", "error", err.Error(), "请确认 Cursor Agent 版本支持 ACP。")
 		return report
 	}
 	defer client.Close()
 	report.AuthMethods = init.AuthMethods
-	check("acp", "ACP 协议握手与认证", "ok", "Cursor ACP 已连接并完成认证", "")
+	check("acp", "ACP 协议握手", "ok", "Cursor ACP 已连接", "")
 	var list acp.SessionListResult
 	if err := client.Call(probeCtx, "session/list", map[string]any{}, &list); err != nil {
-		check("sessions", "登录与对话接口", "warning", err.Error(), "请检查 Cursor 登录状态或网络环境。")
+		advice := "请检查 Cursor 登录状态或网络环境。"
+		if acp.IsAuthRequired(err) {
+			advice = "Cursor 尚未登录，请先在终端运行 cursor-agent login 完成登录。"
+		}
+		check("sessions", "登录与对话接口", "warning", err.Error(), advice)
 		return report
 	}
 	check("sessions", "登录与对话接口", "ok", "已完成认证并成功读取对话列表", "")

@@ -323,8 +323,8 @@ html[data-workspace-conversation] .ui-narrow-list{display:none!important}
 .session-collection-trailing { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex: none; margin-inline-start: auto; }
 .session-collection-count { opacity: .72; font-size: 11px; }
 .session-collection-heading > .session-collection-toggle { width: auto; padding-inline-end: 6px; }
-.session-collection-heading > [data-project-reorder] { cursor: grab; touch-action: none; user-select: none; }
-.session-collection-heading > [data-project-reorder]:active { cursor: grabbing; }
+.session-collection-heading > :is([data-project-reorder], [data-project-drag]) { cursor: grab; touch-action: none; user-select: none; }
+.session-collection-heading > :is([data-project-reorder], [data-project-drag]):active { cursor: grabbing; }
 .session-collection-toggle .shortcut-badge, .session-collection-toggle .session-collection-fallback-icon { width: 16px; height: 16px; flex: none; }
 .session-collection-toggle .shortcut-badge[data-icon="folder"][data-tone="neutral"] { color: var(--muted-foreground); }
 .session-collection-toggle .shortcut-badge svg { width: 15px; height: 15px; color: inherit; }

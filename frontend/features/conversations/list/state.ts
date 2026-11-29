@@ -41,6 +41,7 @@ export interface ConversationView {
   requestKey?: string | null
   target?: SessionTarget | null
   draftTarget?: SessionTarget
+  draftId?: string
   targetEnvironment?: string
   creationDirectory?: string
   creatingYoluAssistant?: boolean

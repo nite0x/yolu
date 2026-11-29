@@ -231,7 +231,7 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
       const collection = !!group.collection
       const isRecentSection = group.collection === "recent"
       const sortable = group.collection === "project" && canReorderProjects
-      const reorderHint = sortable ? uiText("拖动标题排序，或按 Alt 加上、下方向键") : ""
+      const reorderHint = group.collection === "project" ? uiText("拖动标题排序或拖到面板新建对话；Alt 加上、下方向键排序") : ""
       const countLabel = uiText("{0} 个对话", group.total)
       const collapsedStatus = group.collapsed && !isRecentSection
         ? group.waiting ? {state: "waiting", label: uiText("有对话待确认"), icon: CircleHelp, className: "session-workspace-status"}
@@ -253,6 +253,7 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
       {rows.filter(row => row.kind === "group").map(row => <h3 className={isRecentSection ? "session-workspace-heading session-recent-heading" : collection ? "session-workspace-heading session-collection-heading" : "session-workspace-heading"} key={row.key}>
         <button type="button" data-conversation-group-toggle={group.key} data-conversation-list-row={row.key} aria-expanded={!group.collapsed}
           data-project-reorder={sortable ? "" : undefined} aria-keyshortcuts={sortable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+          data-project-drag={group.collection === "project" && canCreate ? "" : undefined}
           data-current-conversation={group.collapsed && group.containsSelection || undefined}
           aria-description={description || undefined}
           aria-label={isRecentSection ? uiText("展开或折叠最近对话") : collection ? uiText("展开或折叠 {0} 的对话", group.name) : undefined}

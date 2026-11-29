@@ -481,3 +481,11 @@ test("legacy mixed resource panes migrate files into independent right-panel tab
   assert.equal(resourceContent({route: "/files", file: {cwd: "/workspace", projectId: "p1", line: -1}}), null)
   assert.equal(resourceContent({route: "/settings"}), null)
 })
+
+
+test("an invalid edge keeps its intent and cannot be committed as a center swap", () => {
+  const layout=createInitialLayout({type:"conversation",conversationId:"one"},"p1")
+  const target=resolveDropTarget(layout.root,{left:0,top:0,width:600,height:800},{clientX:590,clientY:400},null,{canSplitZone:()=>false})
+  assert.equal(target?.zone,"right")
+  assert.equal(target?.allowed,false)
+})

@@ -35,6 +35,7 @@ import {
 export interface ExternalDragInfo {
   label?: string
   conversationId?: string
+  kind?: "project" | "conversation"
 }
 
 /**
@@ -226,6 +227,7 @@ export function createPaneLayoutStore(
       next.draggingExternal === snapshot.interaction.draggingExternal &&
       next.resizingSplitId === snapshot.interaction.resizingSplitId &&
       next.dropTarget?.targetPaneId === snapshot.interaction.dropTarget?.targetPaneId &&
+      next.dropTarget?.allowed === snapshot.interaction.dropTarget?.allowed &&
       next.dropTarget?.zone === snapshot.interaction.dropTarget?.zone
     ) {
       return
@@ -335,7 +337,13 @@ export function createPaneLayoutStore(
 
     bindContent(paneId, content) {
       const next = bindPaneContent(snapshot.layout, paneId, content)
-      updateLayout(next)
+      if (next === snapshot.layout) return
+      if (next.root.type === "pane" && content.type === "conversation") {
+        const removed = removeConversationFromGroups(snapshot.groups, content.conversationId)
+        updateLayout(next, undefined, {groups: removed.groups, activeGroupId: null})
+      } else {
+        updateLayout(next)
+      }
     },
 
     focus(paneId) {
@@ -426,7 +434,7 @@ export function createPaneLayoutStore(
 
     commitDrag() {
       const { draggingPaneId, dropTarget } = snapshot.interaction
-      if (!draggingPaneId || !dropTarget || draggingPaneId === dropTarget.targetPaneId) {
+      if (!draggingPaneId || !dropTarget || dropTarget.allowed === false || draggingPaneId === dropTarget.targetPaneId) {
         updateInteraction({ draggingPaneId: null, draggingExternal: null, dropTarget: null })
         return false
       }

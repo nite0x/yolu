@@ -273,6 +273,18 @@ export function computeNodeRect(root: LayoutNode, nodeId: string): NormalizedRec
   return walk(root, { x: 0, y: 0, width: 1, height: 1 })
 }
 
+/** Tests actual leaf geometry, including saved ratios, without changing the tree. */
+export function layoutFitsViewport(
+  root: LayoutNode,
+  viewport: ViewportSize,
+  constraints: Pick<LayoutConstraints, "minPaneWidth" | "minPaneHeight"> = DEFAULT_LAYOUT_CONSTRAINTS,
+): boolean {
+  return [...computeLayoutRects(root).values()].every(rect =>
+    rect.width * viewport.width + 0.5 >= constraints.minPaneWidth &&
+    rect.height * viewport.height + 0.5 >= constraints.minPaneHeight,
+  )
+}
+
 export function canSplitPaneInDirection(
   root: LayoutNode,
   paneId: string,
@@ -286,9 +298,9 @@ export function canSplitPaneInDirection(
   const paneWidth = rect.width * viewport.width
   const paneHeight = rect.height * viewport.height
   if (placement === "left" || placement === "right") {
-    return paneWidth >= constraints.minPaneWidth * 2
+    return paneWidth >= constraints.minPaneWidth * 2 && paneHeight >= constraints.minPaneHeight
   }
-  return paneHeight >= constraints.minPaneHeight * 2
+  return paneHeight >= constraints.minPaneHeight * 2 && paneWidth >= constraints.minPaneWidth
 }
 
 const EPSILON = 1e-6

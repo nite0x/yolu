@@ -68,7 +68,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       context: view ? (sessionContext?.project || conversationScopeName(view.scope)) + ' · ' + environmentName(sessionEnvironment) : '',
       status:session?.chat_status || '',
       sessionEnvironment:session?.environment_id,
-      conversation: view ? {scope:view.scope, creating:!!view.creating, creatingYoluAssistant:view.creating ? view.creatingYoluAssistant : undefined, creationBindings:view.creating ? view.creationBindings : undefined, creationLocalDirectories:view.creationLocalDirectories, creationDirectory:view.creating ? view.creationDirectory : session?.cwd ? conversationEnvironmentKey(sessionEnvironment,conversationPathKey(session.cwd)) : undefined, selected:view.creating ? null : view.selected, session:session ? {id:session.id,name:session.name,cwd:session.cwd,source:session.source,provider:session.provider,yolu_assistant:session.yolu_assistant,primary_project_id:session.primary_project_id || sessionContext?.projectID,additional_directories:session.additional_directories,archived:session.archived,available:session.available} : undefined, search:view.search, directory:view.directory, statusFilter:view.statusFilter, environmentFilter:view.environmentFilter, archived:view.archived, pane:view.pane, loadedCount:view.loadedCount, windowStart:view.windowStart, scrollTop:$('#sessionBrowserList').scrollTop} : null,
+      conversation: view ? {draftId:view.creating ? view.draftId : undefined, scope:view.scope, creating:!!view.creating, creatingYoluAssistant:view.creating ? view.creatingYoluAssistant : undefined, creationBindings:view.creating ? view.creationBindings : undefined, creationLocalDirectories:view.creationLocalDirectories, creationDirectory:view.creating ? view.creationDirectory : session?.cwd ? conversationEnvironmentKey(sessionEnvironment,conversationPathKey(session.cwd)) : undefined, selected:view.creating ? null : view.selected, session:session ? {id:session.id,name:session.name,cwd:session.cwd,source:session.source,provider:session.provider,yolu_assistant:session.yolu_assistant,primary_project_id:session.primary_project_id || sessionContext?.projectID,additional_directories:session.additional_directories,archived:session.archived,available:session.available} : undefined, search:view.search, directory:view.directory, statusFilter:view.statusFilter, environmentFilter:view.environmentFilter, archived:view.archived, pane:view.pane, loadedCount:view.loadedCount, windowStart:view.windowStart, scrollTop:$('#sessionBrowserList').scrollTop} : null,
     };
   }
   function publish() {
@@ -126,7 +126,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
         rememberConversationView(); closeSessionHistory(false);
         window.WorkHubConversations.current = conversationViewFor(savedView.scope);
         Object.assign(window.WorkHubConversations.current, {
-          search:savedView.search || '', directory:savedView.directory || '', creationDirectory:savedView.creationDirectory || '', creationLocalDirectories:savedView.creationLocalDirectories || [], creationBindings:savedView.creationBindings || {},
+          draftId:savedView.draftId, search:savedView.search || '', directory:savedView.directory || '', creationDirectory:savedView.creationDirectory || '', creationLocalDirectories:savedView.creationLocalDirectories || [], creationBindings:savedView.creationBindings || {},
           loadedCount:Number.isSafeInteger(savedView.loadedCount) && savedView.loadedCount >= 20 ? savedView.loadedCount : 20,
           windowStart:Number.isSafeInteger(savedView.windowStart) && savedView.windowStart >= 0 ? savedView.windowStart : 0, locateSelection:null,
           statusFilter:savedView.statusFilter || 'all', environmentFilter:savedView.environmentFilter || '',
@@ -384,6 +384,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (parallelPane && detail && ['start', 'move', 'end', 'cancel'].includes(detail.phase)) {
       post('workhub:page-pane-drag', detail);
     }
+  });
+  window.addEventListener('workhub:project-drag', event => {
+    if (!disposed && navigationOnly && event.detail) post('workhub:project-drag', event.detail);
   });
   window.addEventListener('workhub:conversation-missing', event => {
     const detail = event.detail;

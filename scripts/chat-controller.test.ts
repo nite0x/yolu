@@ -849,3 +849,13 @@ for (const provider of ["agy", "cursor"] as const) test(`restored ${provider} hi
     assert(paths.includes(`/api/agents/chat-options?provider=${provider}`));
   } finally { c.disconnect(); }
 });
+
+
+test("parallel project drafts have separate persistence keys while existing sessions retain one identity", () => {
+ const options: ChatOptions = {environment:"local",target,session:null,request:async()=>{throw new Error("unused")},stream:async()=>{throw new Error("unused")},created(){},close(){}};
+ const first={...options,draftId:"first"}, second={...options,draftId:"second"};
+ assert.notEqual(conversationKey(first),conversationKey(second));
+ assert.notEqual(conversationKey(first),conversationKey(options));
+ assert.equal(conversationKey({...first,session}),conversationKey({...second,session}));
+ assert.equal(conversationKey(options),JSON.stringify(["local","draft","",target.project_id,target.cwd]));
+});

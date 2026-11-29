@@ -31,7 +31,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(!m.method) {if(approval===m.id)finish('end_turn');return;}
   switch(m.method){
    case 'initialize': result(m.id,{protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{}}},authMethods:[{id:'cursor_login',name:'Cursor Login'}]});break;
-   case 'authenticate': result(m.id);break;
+   case 'authenticate': send({id:m.id,error:{code:-32603,message:'Yolu must not request interactive browser login'}});break;
    case 'session/list': result(m.id,{sessions:read().sessions.map(({updates,...s})=>s)});break;
    case 'session/new': {
     const state=read();const s={sessionId:'cursor-'+randomUUID(),cwd:p.cwd,title:'Cursor fixture',updatedAt:new Date().toISOString(),model:'auto',mode:'agent',updates:[]};state.sessions.push(s);save(state);result(m.id,setup(s));break;

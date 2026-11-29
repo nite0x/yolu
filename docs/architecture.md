@@ -81,6 +81,17 @@ results. Both use the same run registry and approval reply capability. ACP
 history and live prompts share update decoding and RPC event draining. Catalogs
 use the shared model representation in `internal/model`.
 
+ACP transports own the agent process and its session-scoped descendants. Closing
+the transport or canceling its context first closes stdin and allows one second
+for the agent to clean up its MCP clients. Unix transports use a private process
+group, then SIGTERM and a bounded SIGKILL fallback. Windows transports assign a
+suspended agent to a Job Object before resuming it, so even fast-starting children
+inherit ownership. Cleanup also runs when the agent exits unexpectedly and does
+not depend on children closing inherited output handles. A deliberately detached
+Unix daemon that starts its own session remains outside this ownership boundary.
+Tests use real agent, MCP child and grandchild processes; they never require an
+installed provider or send model prompts.
+
 Creation fingerprints keep their original JSON representation and field order.
 The store publishes the local session index, bindings or native directory
 metadata, and the creation receipt in one transaction after the provider call.

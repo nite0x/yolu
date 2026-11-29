@@ -736,6 +736,7 @@ function showConversationSelection() {
     session, environment, overview: conversationOverview(environment), browserTarget: targetKey, focusComposer:!!view.focusComposer,
     target: bindings?.length ? {...view.target, bindings} : view.target,
     draftTarget: view.creating ? view.draftTarget : undefined,
+    draftId: view.creating ? view.draftId : undefined,
     draftExecution: view.creating ? view.draftExecution : undefined,
     updateDraftBindings: chooseDraftDirectories ? bindings => {
       view.creationBindings = {...view.creationBindings,[environment]:bindings};

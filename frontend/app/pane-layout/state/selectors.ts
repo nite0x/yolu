@@ -1,7 +1,7 @@
 import {
   canSplitPaneInDirection,
   computeLayoutGeometry,
-  computeMinSubtreeSize,
+  layoutFitsViewport,
   countPanes,
   findFirstPane,
   findPane,
@@ -66,13 +66,7 @@ export function isCompactFocusViewport(
 ): boolean {
   if (layout.root.type !== "split") return false
   if (viewport.width <= 0 || viewport.height <= 0) return false
-  const minRequired = computeMinSubtreeSize(layout.root, constraints)
-  // Switch to focus mode when the viewport cannot comfortably fit the minimum
-  // dimensions of the split tree (allowing slight grace before collapsing to focus mode).
-  return (
-    viewport.width < Math.min(minRequired.width, constraints.minPaneWidth * 2) ||
-    viewport.height < Math.min(minRequired.height, constraints.minPaneHeight * 2)
-  )
+  return !layoutFitsViewport(layout.root, viewport, constraints)
 }
 
 export function computeLayoutView(

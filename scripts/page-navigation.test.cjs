@@ -631,7 +631,7 @@ test('recursive pane splitting opens new conversation drafts directly, inherits 
 
   // Split right from a project conversation -> directly opens a new conversation draft inheriting the project without reloading pane 1
   h.send(first, 'workhub:page-pane-command', {command: 'split-right'});
-  const splitDraft = h.frames().find(f => f !== h.workspace && f !== first);
+  let splitDraft = h.frames().find(f => f !== h.workspace && f !== first);
   assert.ok(splitDraft, 'new split directly mounts a conversation draft iframe');
   assert.equal(h.w.document.querySelector('.pane-layout-empty'), null);
   h.ready(splitDraft);
@@ -650,11 +650,15 @@ test('recursive pane splitting opens new conversation drafts directly, inherits 
   h.send(h.nav(), 'workhub:conversation-drag', {phase: 'move', clientX: 1350, clientY: 500});
   h.send(h.nav(), 'workhub:conversation-drag', {phase: 'end', clientX: 1350, clientY: 500});
   assert.equal(visible(h).length, 2);
+  const retainedDraft = splitDraft;
+  splitDraft = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
+  assert.ok(splitDraft); h.ready(splitDraft);
+  assert(retainedDraft.isConnected && retainedDraft.hidden);
   assert.equal(h.messages.get(splitDraft).findLast(m => m.type === 'workhub:page-restore').snapshot.conversation.selected, 'two');
 
   // Split down from an unbound conversation -> nested vertical split falling back to default directory
   h.send(splitDraft, 'workhub:page-pane-command', {command: 'split-down'});
-  const third = h.frames().find(f => f !== h.workspace && f !== first && f !== splitDraft);
+  const third = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
   h.ready(third);
   assert.equal(first.contentDocument, firstDoc);
   assert.equal(parseFloat(splitDraft.style.top), 0);
@@ -672,7 +676,7 @@ test('recursive pane splitting opens new conversation drafts directly, inherits 
   h.send(splitDraft, 'workhub:page-pane-command', {command: 'close'});
   assert.deepEqual(visible(h), [first]);
   h.send(first, 'workhub:page-pane-command', {command: 'close'});
-  const resetDraft = h.frames().find(f => f !== h.workspace);
+  const resetDraft = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
   assert.ok(resetDraft, 'closing the last pane opens a fresh new conversation draft');
   h.ready(resetDraft);
   assert.equal(h.w.document.querySelector('.pane-layout-empty'), null);
@@ -1013,29 +1017,106 @@ for (const desktop of [false, true]) test(`shared pane split controls open conve
   assert(visible(h).includes(first));
 });
 
-test('sidebar parallel add caps at three panes while pane-header splitting still allows up to six', t => {
-  const h = harness(t, '#/projects', {width: 2800, height: 1400});
+test('sidebar add and pane header share the six-pane limit', t => {
+  const h = harness(t, '#/projects', {width: 16000, height: 3000});
   open(h, conversation('one'));
-  h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation('two')});
-  h.ready(h.frames().find(f => f !== h.workspace && !h.messages.has(f)));
-  h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation('three')});
-  h.ready(h.frames().find(f => f !== h.workspace && !h.messages.has(f)));
-  assert.equal(visible(h).length, 3);
+  for (const id of ['two', 'three', 'four', 'five', 'six']) {
+    h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation(id)});
+    const created = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
+    assert.ok(created, id);
+    h.ready(created);
+  }
+  assert.equal(visible(h).length, 6);
   assert.equal(h.messages.get(h.nav()).findLast(m => m.type === 'workhub:conversation-group').full, true);
-
-  // Sidebar add refuses a 4th unopened conversation
-  h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation('four')});
-  assert.equal(visible(h).length, 3);
-
-  // Sidebar add still focuses an already-open conversation when at 3 panes
+  h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation('seven')});
+  assert.equal(visible(h).length, 6);
   const first = visible(h)[0];
   h.send(h.nav(), 'workhub:conversation-add', {snapshot: conversation('one')});
   assert.equal(first.dataset.focused, 'true');
+  h.send(first, 'workhub:page-pane-command', {command:'split-down'});
+  assert.equal(visible(h).length, 6);
+});
 
-  // Pane header split still creates a 4th pane directly as a draft under the 6-pane limit
-  h.send(first, 'workhub:page-pane-command', {command: 'split-down'});
-  const fourth = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
-  assert.ok(fourth);
-  h.ready(fourth);
-  assert.equal(visible(h).length, 4);
+for (const desktop of [false, true]) test(`project drops create independent project drafts and retain replaced readers (desktop=${desktop})`, t => {
+  const h = harness(t, '#/projects', {desktop, width:1800, height:1000});
+  open(h, conversation('one'));
+  const first = visible(h)[0];
+  h.w.WorkHubLayout.conversationDefaults.get = () => 'terminal';
+  const project = {id:'project-remote',cwd:'/srv/repo',environment:'remote',name:'Remote project'};
+  const drop = (x,y) => {
+    h.send(h.nav(),'workhub:project-drag',{phase:'start',project,clientX:50,clientY:120});
+    h.send(h.nav(),'workhub:project-drag',{phase:'move',clientX:x,clientY:y});
+    h.send(h.nav(),'workhub:project-drag',{phase:'end',clientX:x,clientY:y});
+  };
+  drop(1600,500);
+  const second = h.frames().find(f => f !== h.workspace && !h.messages.has(f));
+  assert.ok(second); h.ready(second);
+  const snapshot = h.messages.get(second).findLast(m=>m.type==='workhub:page-restore').snapshot;
+  assert.equal(snapshot.route,'/sessions');
+  assert.equal(snapshot.environment,'remote');
+  assert.equal(snapshot.conversation.creating,true);
+  assert.equal(snapshot.conversation.scope.id,project.id);
+  assert.equal(snapshot.conversation.creationDirectory,JSON.stringify(['remote','/srv/repo']));
+  assert.equal(snapshot.terminal.cwd,project.cwd);
+  assert.equal(visible(h).length,2);
+  // A center drop creates another reader, preserving the first unsent draft.
+  drop(1350,500);
+  const third=h.frames().find(f=>f!==h.workspace&&!h.messages.has(f));
+  assert.ok(third); h.ready(third);
+  assert.equal(visible(h).length,2);
+  assert(first.isConnected && second.isConnected && second.hidden);
+  assert.notEqual(third,second);
+  assert.equal(h.requests.filter(([url])=>String(url).includes('/api/sessions/new')).length,0);
+});
+
+test('rejected cross-group replacement preserves the source group', t => {
+  const h=harness(t);
+  open(h,conversation('one')); open(h,conversation('two'),'split');
+  const pair=visible(h);
+  h.send(h.nav(),'workhub:conversation-select',{snapshot:conversation('three')});
+  const third=h.frames().find(f=>f!==h.workspace&&!h.messages.has(f)); h.ready(third);
+  third.contentWindow.WorkHubPage.canClose=()=>false;
+  h.send(h.nav(),'workhub:conversation-drag',{phase:'start',snapshot:conversation('one')});
+  h.send(h.nav(),'workhub:conversation-drag',{phase:'end',clientX:900,clientY:500});
+  assert.deepEqual(visible(h),[third]);
+  third.contentWindow.WorkHubPage.canClose=()=>true;
+  h.send(h.nav(),'workhub:conversation-select',{snapshot:conversation('two')});
+  assert.deepEqual(visible(h),pair);
+});
+
+test('project cancellation restores resource navigation and blocked edges never replace a pane', t => {
+  const h=harness(t,'#/projects',{width:650,height:800});
+  const project={id:'p1',cwd:'/repo',environment:'local',name:'Project'};
+  h.send(h.nav(),'workhub:project-drag',{phase:'start',project});
+  h.send(h.nav(),'workhub:project-drag',{phase:'move',clientX:600,clientY:400});
+  h.send(h.nav(),'workhub:project-drag',{phase:'cancel'});
+  assert.equal(h.workspace.hidden,false);
+  open(h,conversation('one'));
+  const first=visible(h)[0];
+  h.send(h.nav(),'workhub:project-drag',{phase:'start',project});
+  h.send(h.nav(),'workhub:project-drag',{phase:'move',clientX:645,clientY:400});
+  const preview=h.w.document.querySelector('.pane-layout-drop-preview');
+  assert.equal(preview.dataset.zone,'right');
+  assert.equal(preview.dataset.disabled,'true');
+  h.send(h.nav(),'workhub:project-drag',{phase:'end',clientX:645,clientY:400});
+  assert.deepEqual(visible(h),[first]);
+});
+
+test('internal moves reject a candidate that squeezes another branch below its minimum', t => {
+  const h=harness(t,'#/projects',{width:1200,height:1000});
+  open(h,conversation('one'));open(h,conversation('two'),'split');
+  const [first,second]=visible(h);
+  h.send(first,'workhub:page-pane-command',{command:'split-down'});
+  const third=h.frames().find(f=>f!==h.workspace&&!h.messages.has(f));h.ready(third);
+  h.send(second,'workhub:page-pane-command',{command:'split-down'});
+  const fourth=h.frames().find(f=>f!==h.workspace&&!h.messages.has(f));h.ready(fourth);
+  const before=visible(h);
+  h.send(third,'workhub:page-pane-drag',{phase:'start'});
+  h.send(third,'workhub:page-pane-drag',{phase:'move',clientX:1195,clientY:250});
+  const preview=h.w.document.querySelector('.pane-layout-drop-preview');
+  assert.equal(preview.dataset.zone,'right');
+  assert.equal(preview.dataset.disabled,'true');
+  h.send(third,'workhub:page-pane-drag',{phase:'end'});
+  assert.deepEqual(visible(h),before);
+  assert.equal(h.w.document.querySelectorAll('.pane-layout-divider').length,3);
 });

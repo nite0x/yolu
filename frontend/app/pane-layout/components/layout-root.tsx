@@ -58,6 +58,14 @@ export interface LayoutRootProps {
 
 const DRAG_THRESHOLD_PX = 6
 
+function projectDropLabel(zone: string, name: string): string {
+  if (zone === "left") return uiText("在左侧新建 · {0}", name)
+  if (zone === "right") return uiText("在右侧新建 · {0}", name)
+  if (zone === "top") return uiText("在上方新建 · {0}", name)
+  if (zone === "bottom") return uiText("在下方新建 · {0}", name)
+  return uiText("在此新建 · {0}", name)
+}
+
 export function LayoutRoot(props: LayoutRootProps) {
   const constraints = props.constraints ?? DEFAULT_LAYOUT_CONSTRAINTS
   const view = computeLayoutView(props.layout, props.interaction, props.viewport, constraints)
@@ -270,7 +278,7 @@ export function LayoutRoot(props: LayoutRootProps) {
           <div
             className="pane-layout-drop-preview"
             data-zone={dropTarget.zone}
-            aria-hidden="true"
+            data-disabled={dropTarget.allowed === false || undefined}
             style={{
               left: `${(dropTarget.previewRect.x * 100).toFixed(4)}%`,
               top: `${(dropTarget.previewRect.y * 100).toFixed(4)}%`,
@@ -278,8 +286,11 @@ export function LayoutRoot(props: LayoutRootProps) {
               height: `${(dropTarget.previewRect.height * 100).toFixed(4)}%`,
             }}
           >
-            <span className="pane-layout-drop-badge">
-              {props.interaction.draggingExternal
+            <span className="pane-layout-drop-badge" role="status">
+              {dropTarget.allowed === false ? uiText("无法放置：面板空间不足或已达上限")
+                : props.interaction.draggingExternal?.kind === "project"
+                  ? projectDropLabel(dropTarget.zone, props.interaction.draggingExternal.label || "")
+                : props.interaction.draggingExternal
                 ? dropTarget.zone === "center"
                   ? uiText("替换面板")
                   : dropTarget.zone === "left"

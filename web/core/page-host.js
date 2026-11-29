@@ -11,7 +11,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const layoutEngine = window.WorkHubLayout.paneLayout;
   const rightPanelEngine = window.WorkHubLayout.rightPanel;
   const constraints = layoutEngine.constraints;
-  const SIDEBAR_PARALLEL_LIMIT = 3;
+  const SIDEBAR_PARALLEL_LIMIT = constraints.maxPanes;
   const MAX_BACKGROUND_PAGES = 8;
   const BUSY_STATUSES = new Set(['running', 'starting', 'waiting', 'stopping', 'handoff']);
   let navigation = null, compactNavigationOpen = false, conversationListWidth = 280;
@@ -85,9 +85,24 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   dragGhost.hidden = true;
   document.body.append(rightPanelContainer, rightPanelResize, dragGhost);
 
+  const layoutSaveStatus = document.createElement('div');
+  layoutSaveStatus.className = 'workspace-layout-save-status';
+  layoutSaveStatus.setAttribute('role', 'status');
+  layoutSaveStatus.hidden = true;
+  const layoutSaveText = document.createElement('span');
+  const layoutSaveRetry = document.createElement('button');
+  layoutSaveRetry.type = 'button';
+  layoutSaveRetry.textContent = uiText("重试");
+  layoutSaveStatus.append(layoutSaveText, layoutSaveRetry);
+  document.body.append(layoutSaveStatus);
   const persistence = layoutEngine.createPersistence({
     context: 'default',
     debounceMs: 250,
+    onSaveStateChange: state => {
+      layoutSaveStatus.hidden = state === 'saved';
+      layoutSaveText.textContent = state === 'retrying' ? uiText("布局已保存在本机，正在重试同步") : uiText("布局仅保存在本机，同步失败");
+      layoutSaveRetry.hidden = state !== 'failed';
+    },
     saveRemote: async (context, payload, saveOptions) => {
       if (typeof fetch !== 'function') return;
       const response = await fetch('/api/settings/pane-layout?context=' + encodeURIComponent(context), {
@@ -99,6 +114,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       if (!response.ok) throw new Error(String(response.status));
     },
   });
+  layoutSaveRetry.addEventListener('click', () => persistence.retry());
+  window.addEventListener('online', () => persistence.retry());
 
   const bootstrapMeta = document.querySelector('meta[name="pane-layout"]')?.content || '';
   const bootstrapRaw = bootstrapMeta && bootstrapMeta !== '__PANE_LAYOUT__' ? bootstrapMeta : '';
@@ -686,18 +703,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const sourcePaneId = interaction.draggingPaneId;
     if (!sourcePaneId) return;
     const prevTarget = interaction.dropTarget;
-    const box = dragContainerBox || pages.getBoundingClientRect();
-    const target = layoutEngine.resolveDropTarget(
-      store.getLayout().root,
-      box,
-      {clientX, clientY},
-      sourcePaneId,
-    );
+    const target = resolvePaneDrop(clientX, clientY, sourcePaneId);
     store.updateDropTarget(target);
     const nextTarget = store.getInteraction().dropTarget;
     if (
       prevTarget?.targetPaneId !== nextTarget?.targetPaneId ||
-      prevTarget?.zone !== nextTarget?.zone
+      prevTarget?.zone !== nextTarget?.zone || prevTarget?.allowed !== nextTarget?.allowed
     ) {
       renderPaneChrome();
     }
@@ -706,6 +717,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     dragContainerBox = null;
     pages.removeAttribute('data-pane-dragging');
     document.body.removeAttribute('data-pane-dragging');
+    const {draggingPaneId, dropTarget} = store.getInteraction();
+    if (dropTarget && !canDropAt(dropTarget.targetPaneId, dropTarget.zone, draggingPaneId)) store.cancelDrag();
     const changed = store.commitDrag();
     if (changed) {
       schedulePersist();
@@ -717,14 +730,15 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   }
   function cancelPaneDrag() {
     if (!store.getInteraction().draggingPaneId && !externalDrag && !pages.hasAttribute('data-pane-dragging')) return;
+    const cancelledDrag = externalDrag;
     externalDrag = null;
+    if (cancelledDrag) conversationsVisible = cancelledDrag.previousVisible;
     dragContainerBox = null;
     dragGhost.hidden = true;
     pages.removeAttribute('data-pane-dragging');
     document.body.removeAttribute('data-pane-dragging');
     store.cancelDrag();
-    applyPaneFrameGeometry(currentView());
-    renderPaneChrome();
+    renderLayout();
   }
 
   function placementForZone(zone) {
@@ -738,134 +752,103 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const box = navigation?.frame.getBoundingClientRect?.() || {left: 0, top: 0};
     return {x: box.left + clientX, y: box.top + clientY};
   }
-  function startExternalConversationDrag(snapshot, clientX, clientY) {
+  function canDropAt(targetPaneId, zone, sourcePaneId) {
+    const layout = store.getLayout();
+    if (!layoutEngine.findPane(layout.root, targetPaneId)) return false;
+    if (zone === 'center') return true;
+    const viewport = layoutViewport();
+    if (currentView().isCompactFocusMode) return false;
+    if (sourcePaneId) {
+      const candidate = layoutEngine.movePane(layout, sourcePaneId, targetPaneId, zone, {splitId: 'drop-preview'});
+      return candidate !== layout && layoutEngine.layoutFitsViewport(candidate.root, viewport, constraints);
+    }
+    return layoutEngine.canSplitPaneInDirection(layout.root, targetPaneId, placementForZone(zone), viewport, constraints);
+  }
+  function resolvePaneDrop(clientX, clientY, sourcePaneId) {
+    const layout = store.getLayout();
+    const view = currentView();
+    const root = view.visiblePanes.length === 1 ? view.visiblePanes[0] : layout.root;
+    const box = pages.getBoundingClientRect();
+    return layoutEngine.resolveDropTarget(root, box, {clientX, clientY}, sourcePaneId, {
+      canSplitZone: (paneId, zone) => canDropAt(paneId, zone, sourcePaneId),
+    });
+  }
+  function startExternalConversationDrag(snapshot, clientX, clientY, project) {
     const clean = normalize(snapshot);
     if (!isPaneView(clean)) return;
-    const key = identity(clean);
-    if (!conversationsVisible) {
-      conversationsVisible = true;
-      compactNavigationOpen = false;
-      renderLayout();
-    }
-    externalDrag = {snapshot: clean, key};
-    store.setMaximized(null);
-    store.startExternalDrag({label: clean.title, conversationId: key});
-    dragContainerBox = pages.getBoundingClientRect();
+    cancelPaneDrag();
+    const key = project ? null : identity(clean);
+    const previousVisible = conversationsVisible;
+    // Project sorting and pane creation share a gesture. Do not change the view
+    // until the pointer reaches the canvas, and restore it on cancellation.
+    externalDrag = {snapshot: clean, key, project, previousVisible};
+    store.startExternalDrag({label: project?.name || clean.title, conversationId: key || undefined, kind: project ? 'project' : 'conversation'});
     pages.setAttribute('data-pane-dragging', '');
     document.body.setAttribute('data-pane-dragging', '');
-    dragGhost.textContent = clean.title || uiText("对话");
+    dragGhost.textContent = project?.name || clean.title || uiText("对话");
     dragGhost.hidden = false;
+    renderPaneChrome();
     if (typeof clientX === 'number' && typeof clientY === 'number') {
       const point = hostPointFromNavigation(clientX, clientY);
-      positionDragGhost(point.x, point.y);
       updateExternalConversationDrag(point.x, point.y);
-    } else {
-      renderPaneChrome();
     }
   }
   function updateExternalConversationDrag(hostX, hostY) {
     if (!externalDrag) return;
     positionDragGhost(hostX, hostY);
-    const layout = store.getLayout();
-    const existingPaneId = findExistingPaneInActiveLayout(externalDrag.key);
-    const viewport = layoutViewport();
-    const box = dragContainerBox || pages.getBoundingClientRect();
-    const prevTarget = store.getInteraction().dropTarget;
-    const target = layoutEngine.resolveDropTarget(
-      layout.root,
-      box,
-      {clientX: hostX, clientY: hostY},
-      existingPaneId,
-      {
-        canSplitZone: (targetPaneId, zone) => {
-          // Moving an already-open pane within the active layout doesn't add a pane.
-          if (existingPaneId) return true;
-          return layoutEngine.canSplitPaneInDirection(
-            layout.root,
-            targetPaneId,
-            placementForZone(zone),
-            viewport,
-            constraints,
-          );
-        },
-      },
-    );
-    store.updateDropTarget(target);
-    const nextTarget = store.getInteraction().dropTarget;
-    if (
-      prevTarget?.targetPaneId !== nextTarget?.targetPaneId ||
-      prevTarget?.zone !== nextTarget?.zone
-    ) {
-      renderPaneChrome();
+    const box = pages.getBoundingClientRect();
+    const onCanvas = hostX >= box.left && hostX <= box.left + box.width && hostY >= box.top && hostY <= box.top + box.height;
+    if (onCanvas && !conversationsVisible) {
+      conversationsVisible = true;
+      renderLayout();
     }
+    const sourcePaneId = externalDrag.key ? findExistingPaneInActiveLayout(externalDrag.key) : null;
+    const previous = store.getInteraction().dropTarget;
+    store.updateDropTarget(onCanvas ? resolvePaneDrop(hostX, hostY, sourcePaneId) : null);
+    const next = store.getInteraction().dropTarget;
+    if (previous?.targetPaneId !== next?.targetPaneId || previous?.zone !== next?.zone || previous?.allowed !== next?.allowed) renderPaneChrome();
   }
-  function commitExternalConversationDrop(snapshot, dropTarget) {
+  function commitExternalConversationDrop(snapshot, dropTarget, project) {
     const clean = normalize(snapshot);
-    const key = identity(clean);
+    const key = project ? null : identity(clean);
+    const existingActiveId = key ? findExistingPaneInActiveLayout(key) : null;
+    // Revalidate before touching either group; resize/close may have happened
+    // since the last pointer event. Group eviction occurs inside bind/split.
+    if (dropTarget.allowed === false || !canDropAt(dropTarget.targetPaneId, dropTarget.zone, existingActiveId)) return false;
+    if (project) clean.conversation = {...clean.conversation, draftId: crypto.randomUUID()};
+    if (existingActiveId) {
+      if (existingActiveId === dropTarget.targetPaneId) return false;
+      store.move(existingActiveId, dropTarget.targetPaneId, dropTarget.zone);
+    } else if (dropTarget.zone === 'center') {
+      const targetId = dropTarget.targetPaneId;
+      const old = panePages.get(targetId);
+      if (old && !canClose(old)) return false;
+      const retainedId = key ? findRetainedPaneByIdentity(key) : null;
+      const page = retainedId ? panePages.get(retainedId) : createPage(clean, targetId);
+      if (!page) return false;
+      if (retainedId) panePages.delete(retainedId);
+      if (old) detachOrDisposeReplacedPage(targetId, old);
+      page.id = targetId;
+      page.frame.id = 'page-' + targetId;
+      panePages.set(targetId, page);
+      store.bindContent(targetId, contentForSnapshot(clean, targetId));
+      store.focus(targetId);
+    } else {
+      const retainedId = key ? findRetainedPaneByIdentity(key) : null;
+      const newPaneId = retainedId || crypto.randomUUID();
+      const createdId = store.split(dropTarget.targetPaneId, placementForZone(dropTarget.zone), {
+        newPaneId, content: contentForSnapshot(clean, newPaneId),
+      });
+      if (!createdId) return false;
+      if (!panePages.has(createdId)) panePages.set(createdId, createPage(clean, createdId));
+    }
     allowInitialAutoSelect = false;
     compactNavigationOpen = false;
     conversationsVisible = true;
-
-    const existingActiveId = findExistingPaneInActiveLayout(key);
-    if (existingActiveId) {
-      if (existingActiveId !== dropTarget.targetPaneId) {
-        store.move(existingActiveId, dropTarget.targetPaneId, dropTarget.zone);
-        schedulePersist();
-        update();
-      }
-      return;
-    }
-
-    // Rule 4: Moving a conversation into another panel removes it from its previous group
-    // (automatically dissolving the previous group if only 1 pane remains).
-    store.removeConversationFromOtherGroups(key);
-
-    if (dropTarget.zone === 'center') {
-      const targetId = dropTarget.targetPaneId;
-      const old = panePages.get(targetId);
-      const retainedId = findRetainedPaneByIdentity(key);
-      if (retainedId && retainedId !== targetId) {
-        const retainedPage = panePages.get(retainedId);
-        if (retainedPage) {
-          if (old && !canClose(old)) return;
-          panePages.delete(retainedId);
-          retainedPage.id = targetId;
-          retainedPage.frame.id = 'page-' + targetId;
-          if (old) detachOrDisposeReplacedPage(targetId, old);
-          panePages.set(targetId, retainedPage);
-          store.bindContent(targetId, contentForSnapshot(clean, targetId));
-          store.focus(targetId);
-          schedulePersist();
-          update();
-          return;
-        }
-      }
-      replacePanePageInPlace(targetId, clean);
-      store.focus(targetId);
-      schedulePersist();
-      update();
-      return;
-    }
-
-    const placement = placementForZone(dropTarget.zone);
-    const viewport = layoutViewport();
-    if (!layoutEngine.canSplitPaneInDirection(store.getLayout().root, dropTarget.targetPaneId, placement, viewport, constraints)) {
-      return;
-    }
-    const retainedId = findRetainedPaneByIdentity(key);
-    const newPaneId = retainedId || crypto.randomUUID();
-    const createdId = store.split(dropTarget.targetPaneId, placement, {
-      newPaneId,
-      content: contentForSnapshot(clean, newPaneId),
-    });
-    if (!createdId) return;
-    if (!panePages.has(createdId)) {
-      const page = createPage(clean, createdId);
-      panePages.set(createdId, page);
-    }
     store.setMaximized(null);
     schedulePersist();
     update();
+    return true;
   }
   function endExternalConversationDrag(clientX, clientY) {
     if (!externalDrag) return;
@@ -881,11 +864,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     pages.removeAttribute('data-pane-dragging');
     document.body.removeAttribute('data-pane-dragging');
     store.cancelDrag();
-    if (dropTarget) {
-      commitExternalConversationDrop(dragData.snapshot, dropTarget);
-    } else {
-      applyPaneFrameGeometry(currentView());
-      renderPaneChrome();
+    if (!dropTarget || !commitExternalConversationDrop(dragData.snapshot, dropTarget, dragData.project)) {
+      conversationsVisible = dragData.previousVisible;
+      renderLayout();
     }
   }
 
@@ -1280,8 +1261,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     dispose(alternate);
   }
   function detachOrDisposeReplacedPage(oldPaneId, oldPage) {
-    const oldKey = identity(oldPage.snapshot);
-    if (oldKey && isConversation(oldPage.snapshot)) {
+    if (isConversationView(oldPage.snapshot)) {
       const parkedId = crypto.randomUUID();
       oldPage.id = parkedId;
       oldPage.frame.id = 'page-' + parkedId;
@@ -1521,7 +1501,6 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       const splitDirection = caps.canSplitRight ? 'right' : caps.canSplitDown ? 'down' : null;
       if (!splitDirection) return;
       // Rule 4: Adding a conversation into another split removes it from any previous group.
-      if (key) store.removeConversationFromOtherGroups(key);
       const retainedId = key ? findRetainedPaneByIdentity(key) : null;
       const newPaneId = retainedId || crypto.randomUUID();
       const createdId = store.split(basePaneId, splitDirection, {
@@ -1553,7 +1532,6 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
 
     if (options.fillEmptyPane) {
-      if (key) store.removeConversationFromOtherGroups(key);
       if (!replacePanePageInPlace(basePaneId, clean)) return;
       store.setMaximized(null);
       schedulePersist();
@@ -1593,6 +1571,20 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
         const existing = findExistingPaneInActiveLayout(identity(normalize(message.snapshot)));
         if (!existing && layoutEngine.countPanes(store.getLayout().root) >= SIDEBAR_PARALLEL_LIMIT) return;
         openPaneContent(message.snapshot, 'split');
+      } else if (message.type === 'workhub:project-drag') {
+        if (message.phase === 'start' && message.project) {
+          const project = message.project;
+          const draft = draftConversationSnapshot({projectId: project.id, cwd: project.cwd, environment: project.environment});
+          draft.title = uiText("新建对话 · {0}", project.name);
+          startExternalConversationDrag(draft, message.clientX, message.clientY, project);
+        } else if (message.phase === 'move' && typeof message.clientX === 'number' && typeof message.clientY === 'number') {
+          const point = hostPointFromNavigation(message.clientX, message.clientY);
+          updateExternalConversationDrag(point.x, point.y);
+        } else if (message.phase === 'end') {
+          endExternalConversationDrag(message.clientX, message.clientY);
+        } else if (message.phase === 'cancel') {
+          cancelPaneDrag();
+        }
       } else if (message.type === 'workhub:conversation-drag') {
         if (message.phase === 'start' && message.snapshot) {
           startExternalConversationDrag(message.snapshot, message.clientX, message.clientY);
@@ -1709,7 +1701,10 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (!resizePending) resizePending = requestAnimationFrame(() => { resizePending = 0; renderLayout(); });
   });
   window.addEventListener('workhub:desktop-chrome', renderLayout);
-  window.addEventListener('pagehide', () => persistence.flush());
+  window.addEventListener('pagehide', event => {
+    persistence.flush();
+    if (!event.persisted) persistence.dispose();
+  });
   window.addEventListener('workhub:desktop-home', () => {
     const page = currentPage();
     if (page?.ready) openPage({route: '/sessions', environment: page.snapshot.environment});
