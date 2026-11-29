@@ -14,11 +14,12 @@ import (
 
 func TestMemoryMCPWithBundledCore(t *testing.T) {
 	binary := os.Getenv("YOLU_TEST_ENGRAM_CORE")
-	if binary == "" {
-		t.Skip("set YOLU_TEST_ENGRAM_CORE to the packaged Engram Core executable")
+ if binary == "" {
+  if os.Getenv("YOLU_REQUIRE_ENGRAM_CORE") == "1" { t.Fatal("YOLU_TEST_ENGRAM_CORE is required for this integration gate") }
+  t.Skip("set YOLU_TEST_ENGRAM_CORE to the packaged Engram Core executable")
 	}
 	a := testApp(t)
-	a.Sessions.Memory = memory.New(binary, a.Execution.DataDir, a.Execution.Store.SessionBindings)
+	a.Sessions.Memory = memory.New(binary, a.Execution.DataDir, a.Execution.Store.SessionBindingsContext)
 	backend := httptest.NewServer(a.handler())
 	t.Cleanup(backend.Close)
 	if err := writeDesktopService(a.Execution.DataDir, a.desktopInfo(backend.URL)); err != nil {

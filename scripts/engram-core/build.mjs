@@ -81,6 +81,7 @@ export function withEngramCore(triple, bundle) {
     const base = JSON.parse(readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
     const sourcePath = path.relative(path.join(root, 'src-tauri'), stage).split(path.sep).join('/');
     return bundle({
+      binary,
       config: { bundle: {
         externalBin: [...base.bundle.externalBin, `${sourcePath}/engram-core`],
         resources: { [`${sourcePath}/ENGRAM-CORE-NOTICES.txt`]: 'notices/ENGRAM-CORE-NOTICES.txt' },

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -47,7 +48,12 @@ func bindingDirectoryKey(directory string) string {
 }
 
 func (s *Store) SessionBindings(id string) ([]model.SessionProjectBinding, error) {
-	return s.queryBindings(`WHERE session_id=? ORDER BY role DESC,created_at,id`, id)
+	return s.SessionBindingsContext(context.Background(), id)
+}
+
+// SessionBindingsContext includes time waiting for the store's single connection.
+func (s *Store) SessionBindingsContext(ctx context.Context, id string) ([]model.SessionProjectBinding, error) {
+	return s.queryBindingsContext(ctx, `WHERE session_id=? ORDER BY role DESC,created_at,id`, id)
 }
 
 func (s *Store) BindingsWithinDirectory(path string) ([]model.SessionProjectBinding, error) {
@@ -64,7 +70,11 @@ func (s *Store) BindingsWithinDirectory(path string) ([]model.SessionProjectBind
 }
 
 func (s *Store) queryBindings(where string, args ...any) ([]model.SessionProjectBinding, error) {
-	rows, err := s.DB.Query(`SELECT `+bindingColumns+` FROM session_project_bindings `+where, args...)
+	return s.queryBindingsContext(context.Background(), where, args...)
+}
+
+func (s *Store) queryBindingsContext(ctx context.Context, where string, args ...any) ([]model.SessionProjectBinding, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+bindingColumns+` FROM session_project_bindings `+where, args...)
 	if err != nil {
 		return nil, err
 	}

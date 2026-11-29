@@ -72,7 +72,7 @@ func (p *Problem) Error() string { return p.Message }
 type Service struct {
 	binary   string
 	dataDir  string
-	bindings func(string) ([]model.SessionProjectBinding, error)
+	bindings func(context.Context, string) ([]model.SessionProjectBinding, error)
 	mu       sync.Mutex
 	grants   map[string]*Grant
 }
@@ -85,7 +85,7 @@ func BundledBinary(backend string) string {
 	return filepath.Join(filepath.Dir(backend), name)
 }
 
-func New(binary, dataDir string, bindings func(string) ([]model.SessionProjectBinding, error)) *Service {
+func New(binary, dataDir string, bindings func(context.Context, string) ([]model.SessionProjectBinding, error)) *Service {
 	return &Service{binary: binary, dataDir: dataDir, bindings: bindings, grants: make(map[string]*Grant)}
 }
 
@@ -151,7 +151,13 @@ func (s *Service) Call(ctx context.Context, token string, call Call) (Result, *P
 	if (call.Search == nil) == (call.Save == nil) {
 		return Result{}, &Problem{"invalid_request", "Provide one memory operation"}
 	}
-	bindings, err := s.bindings(session)
+	// Authorization and provider execution share one budget, including time
+	// waiting for the metadata connection. Revocation cancels both phases.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(g.ctx, cancel)
+	defer stop()
+	bindings, err := s.bindings(ctx, session)
 	if err != nil {
 		return Result{}, &Problem{"memory_unavailable", "Could not check the conversation's project binding"}
 	}
@@ -166,10 +172,6 @@ func (s *Service) Call(ctx context.Context, token string, call Call) (Result, *P
 	if !authorized {
 		return Result{}, &Problem{"forbidden", "Memory requires the current primary project and an explicit save request for writes"}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	stop := context.AfterFunc(g.ctx, cancel)
-	defer stop()
 	if g.ctx.Err() != nil {
 		return Result{}, &Problem{"forbidden", "This conversation's memory authorization is inactive"}
 	}
