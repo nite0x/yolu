@@ -15,12 +15,12 @@ import (
 // Interactive shells put foreground jobs into separate process groups. Walk
 // descendants as well as killing the PTY leader's group, so Ctrl+Z/background
 // jobs are not left behind when the user explicitly ends the terminal.
-func terminateTree(process *os.Process) {
+func terminateTreeContext(parent context.Context, process *os.Process) {
 	if process.Signal(syscall.Signal(0)) != nil {
 		return
 	}
 	pid := process.Pid
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	raw, _ := exec.CommandContext(ctx, "ps", "-eo", "pid=,ppid=").Output()
 	children := map[int][]int{}
