@@ -427,7 +427,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
             },
             onSelectFile: (tabId, path, mode) => {
               if (!['all', 'working', 'index'].includes(mode)) return;
+              const previous = rightPanelStore.getState();
               rightPanelStore.updateTab(tabId, {path, mode});
+              if (previous === rightPanelStore.getState()) return;
               schedulePersist();
               renderRightPanel();
             },
@@ -937,6 +939,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       cancelPaneDrag();
       return;
     }
+    // A pane popover owns Escape before the host's compact navigator does.
+    if (event.key === 'Escape' && event.currentTarget?.querySelector?.('.chat-workspace-context[open]')) return;
     if (event.key === 'Escape' && compactNavigationOpen && !navigation?.modalOpen) {
       event.preventDefault();
       compactNavigationOpen = false;

@@ -1120,3 +1120,18 @@ test('internal moves reject a candidate that squeezes another branch below its m
   assert.deepEqual(visible(h),before);
   assert.equal(h.w.document.querySelectorAll('.pane-layout-divider').length,3);
 });
+
+test('a working-details popover keeps Escape ahead of the compact navigator', t => {
+  const h = harness(t, '#/sessions', {width:760});
+  h.ready(h.nav());
+  h.w.document.getElementById('workspaceNavigationToggle').click();
+  const details = h.w.document.createElement('details');
+  details.className = 'chat-workspace-context';
+  details.open = true;
+  details.innerHTML = '<summary>Working details</summary>';
+  h.w.document.body.append(details);
+  const key = new h.w.KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true});
+  details.querySelector('summary').dispatchEvent(key);
+  assert.equal(key.defaultPrevented, false, 'the local popover must receive an unconsumed Escape');
+  assert.equal(h.w.document.getElementById('workspaceNavigationToggle').getAttribute('aria-expanded'), 'true');
+});

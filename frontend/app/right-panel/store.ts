@@ -276,9 +276,12 @@ export function createRightPanelStore(
         path: nextPath,
         line: nextLine,
       }
+      const existing = state.tabs.find(tab => tab.id !== tabId && rightTabIdentity(tab) === rightTabIdentity(updated))
       commit({
         ...state,
-        tabs: state.tabs.map(tab => (tab.id === tabId ? updated : tab)),
+        activeTabId: existing && state.activeTabId === tabId ? existing.id : state.activeTabId,
+        tabs: state.tabs.filter(tab => !existing || tab.id !== tabId)
+          .map(tab => tab.id === (existing?.id ?? tabId) ? {...updated, id: tab.id} : tab),
       })
     },
     closeTab(tabId) {
