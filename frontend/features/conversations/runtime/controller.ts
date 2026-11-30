@@ -94,6 +94,7 @@ export class ChatController {
       snapshot: () => this.snapshot,
       lifecycle: () => ({connected:this.connected, visible:this.visible(), generation:this.generation, revision:this.historyRevision, sessionRevision:this.sessionRevision, signal:this.readAbort?.signal}),
       readOnly: () => !!this.options.readOnly,
+      anchor: () => this.options.historyAnchor,
       update: patch => this.update(patch),
       loaded: session => {
         const previousProvider = this.snapshot.provider;
@@ -239,6 +240,15 @@ export class ChatController {
       // Older saved positions have no read marker. Establish their baseline
       // without losing the user's position on the first opening after upgrade.
       if (latest && (this.reading.bottom || this.reading.latest === undefined)) this.reading.latest = latest;
+      const anchor = this.options.historyAnchor;
+      if (anchor) {
+        if (this.snapshot.entries.some(entry => entryKey(entry) === anchor)) {
+          this.reading = {...this.reading, bottom: false, anchor, offset: 0};
+        } else if (!this.snapshot.historyError) {
+          this.update({historyError: uiText("搜索命中的消息已变化或暂不可用")});
+        }
+        this.options.historyAnchor = undefined;
+      }
       this.opening = false;
       this.update({});
     };

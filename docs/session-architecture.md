@@ -19,7 +19,59 @@ An execution environment owns its SQLite store and provider connections. The fro
 | `codex_cloud_sessions` | Native cloud thread link, account scope, environment label and model |
 | `migration_recovery` | Historical source records and migration exceptions |
 
-Directory identity uses normalized paths resolved in the execution environment. SQLite prevents duplicate directory bindings and more than one primary binding per session. Several sessions can bind the same worktree. A project deletion clears its registration reference in saved bindings, preserving their directories. A session deletion cascades its binding records, while Git retains its worktrees. Full messages remain in provider storage.
+Directory identity uses normalized paths resolved in the execution environment. SQLite prevents duplicate directory bindings and more than one primary binding per session. Several sessions can bind the same worktree. A project deletion clears its registration reference in saved bindings, preserving their directories. A session deletion cascades its binding records, while Git retains its worktrees. Provider storage owns the full native conversation history, and the search database caches visible message text.
+
+### Conversation search
+
+Opening global search starts an environment-owned background indexer. It discovers
+native conversations, including unopened and archived Codex threads, through the
+existing provider catalogs. Discovery repeats every minute while the backend is
+running. Completed Yolu turns wake the indexer and invalidate their saved revision.
+Other clients' changes are detected through provider timestamps, with a ten-minute
+refresh fallback for unchanged timestamps. Optional providers must expose readable
+history through their supported protocol. Remote ACP history retains its existing
+availability limits.
+
+Each environment's data directory contains a rebuildable `conversation-search.db`
+beside `worktree-hub.db`. WSL environment databases remain in the host-side
+`environments/<id>` directory. The search database holds visible user and assistant
+message text, native/display message identities, account ownership, and indexing
+checkpoints. FTS5 uses an external-content trigram index over the message table
+and a contentless short-term index containing distinct encoded Unicode characters
+and adjacent character pairs. Literal substring matching supports Chinese and
+English. Terms of three or more Unicode characters use trigram candidates.
+Single-character and two-character terms, including `权` and `权限`, use the
+short-term index. Whitespace-separated terms must all occur in the same message.
+Message inserts, updates and deletions synchronize both indexes transactionally.
+Existing search databases backfill the short-term index directly from cached
+message bodies in an atomic schema migration, preserving active snapshots and
+pagination checkpoints.
+
+History pages and their continuation cursor commit together. New generations stay
+hidden until all pages finish, then replace the previous searchable snapshot in
+one transaction. Failed refreshes retain the previous snapshot and retry after a
+minute. A manual search retry clears the visible sources' retry delay. ACP replay
+preserves complete visible message text for indexing and replaces a whole session
+snapshot because message identities can be synthesized from replay order.
+
+Queries filter against current metadata and verified cloud account identity before
+applying the result limit. A removed metadata record is immediately excluded from
+results and its cached text is removed on the next sweep. Results return bounded
+plain-text excerpts and message identities. Selecting a result uses the shared
+conversation reader and loads older history until the matching message is found.
+Provider availability still governs opening the original history. Closing Yolu
+cancels and joins the indexer before releasing its database and provider pool.
+
+Directory, branch and filename search uses `GET /api/sessions/search/resources?q=...`.
+Each execution environment enumerates registered repositories and their actual Git
+worktrees, reuses the Git overview's branch reader, and validates saved conversation
+directory bindings through the existing file-browser rules. Repeated bindings share
+validation within a request. File inventories use Git's tracked and non-ignored
+untracked paths. Plain directories use scoped directory browsing. Search reads path
+metadata, and the file-preview endpoint validates the selected file when opened.
+Symlinks and Git-private metadata are excluded. Each resource kind returns at most
+50 matches. Plain-directory traversal is bounded to 1,000 directories, and requests
+have a ten-second deadline. Partial and truncated responses retain available matches.
 
 The recorded branch supports drift checks. The API obtains current branch, change state and worktree identity from Git. Directory validation reports missing or replaced paths. Access selection records user intent. A running provider turn can report which access is in effect in addition to that selection.
 

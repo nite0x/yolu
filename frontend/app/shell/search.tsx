@@ -1,60 +1,42 @@
 import {Command} from "cmdk"
-import {FolderGit2, MessageSquare, Search, X} from "lucide-react"
-import {useEffect, useState, useSyncExternalStore} from "react"
+import {File, Folder, FolderGit2, GitBranch, MessageSquare, Search, X} from "lucide-react"
+import {useEffect, useRef, useState, useSyncExternalStore} from "react"
 import {flushSync} from "react-dom"
 import {createRecoverableRoot as createRoot} from "@/shared/ui/feedback/root"
 import {Button} from "@/shared/ui/primitives/button"
 import {uiText} from "@/shared/i18n"
 import {isGeneralConversationDirectory} from "@/entities/conversations/context"
 import {conversationEnvironmentKey} from "@/shared/lib/workspace-identity"
+import type {PageSnapshot} from "@/core/page-protocol"
+import {kinds, identity, readRecent, rememberSearchResource, type Kind, type Identity, type Snapshot} from "./search-resources"
 
-const kinds = ["project", "conversation"] as const
-type Kind = typeof kinds[number]
-type Identity = { kind: Kind; id: string; environment: string }
 type NamedResource = { id: string; name: string }
 type Project = NamedResource & { path: string }
 type Session = NamedResource & { cwd: string; archived: boolean; provider?: string; additional_directories?: string[] }
-type Result = Identity & { name: string; detail?: string; session?: Session }
+type SearchKind = Kind | "directory" | "branch" | "file"
+type Result = Omit<Identity, "kind"> & { kind: SearchKind; name: string; detail?: string; session?: Session; message?: {anchor: string; snippet: string}; target?: Target; directory?: string; branch?: string }
+type ResourceSearch = {query: string; items: Result[]; error: boolean; truncated: boolean}
+type Resource = {kind: "directory" | "branch" | "file"; name: string; directory: string; path?: string; project_id?: string; project_name?: string; session_id?: string; branch?: string; checked_out?: boolean}
+type MessageSearch = {query: string; items: Result[]; indexed: number; total: number; failed: number; indexing: boolean; error: boolean}
 type Inventory = {
   environments: { id: string; name: string; connected: boolean; error?: string }[]
 }
-type Snapshot = { route: string; environment: string; conversation?: { selected?: string } }
-type Target = Snapshot & { title: string; terminal?: {projectID: string; cwd?: string}; conversation?: { scope: { kind: "all" }; selected: string; pane: "detail"; archived?: boolean; session?: Session } }
-type Read = <T>(path: string, environment: string) => Promise<T>
+type Target = Snapshot & { title: string; terminal?: {projectID: string; cwd?: string}; file?: PageSnapshot["file"]; conversation?: { scope: { kind: "all" }; selected: string; pane: "detail"; archived?: boolean; session?: Session; historyAnchor?: string } }
+type Read = <T>(path: string, environment: string, options?: RequestInit) => Promise<T>
 
-const recentKey = "workhub:recent-search-resources:v1"
-const identity = ({ kind, environment, id }: Identity) => JSON.stringify([kind, environment, id])
-const names: Record<Kind, string> = { project: "项目", conversation: "对话" }
-const icons = { project: FolderGit2, conversation: MessageSquare }
+const resultIdentity = (result: Result) => JSON.stringify([identity(result), result.message?.anchor || ""])
+const names: Record<SearchKind, string> = {project: "项目", conversation: "对话", directory: "工作目录", branch: "Git 分支", file: "文件"}
+const icons = {project: FolderGit2, conversation: MessageSquare, directory: Folder, branch: GitBranch, file: File}
+const resourceKinds = ["directory", "branch", "file"] as const
 
-function readRecent(): string[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(recentKey) || "null")
-    if (Array.isArray(saved)) return saved.filter(key => typeof key === "string").slice(0, 12)
-    const previous = JSON.parse(localStorage.getItem("workhub:recent-resources:v1") || "null")
-    return (["project"] as const).flatMap(kind => {
-      if (!Array.isArray(previous?.[kind])) return []
-      return previous[kind].slice(0, 6).flatMap((entry: string) => {
-        try {
-          const [environment, id] = JSON.parse(entry)
-          return typeof environment === "string" && typeof id === "string" ? [identity({ kind, environment, id })] : []
-        } catch { return [] }
-      })
-    })
-  } catch { return [] }
-}
-
-function snapshotIdentity(snapshot: Snapshot): Identity | undefined {
-  const resource = snapshot.route.match(/^\/(projects)\/([\w-]+)(?=$|[/?])/)
-  if (resource) return { kind: "project", id: resource[2], environment: snapshot.environment }
-  if (snapshot.route !== "/sessions" || !snapshot.conversation?.selected) return
-  let id = snapshot.conversation.selected
-  let environment = snapshot.environment
-  try {
-    const pair = JSON.parse(id)
-    if (Array.isArray(pair) && pair.length === 2 && pair.every(value => typeof value === "string")) [environment, id] = pair
-  } catch { /* Local conversation IDs are plain strings. */ }
-  return { kind: "conversation", environment, id }
+function resourceTarget(resource: Resource, environment: string): Target {
+  const title = resource.name
+  if (resource.project_id && resource.kind !== "file") {
+    const branchList = resource.kind === "branch" && !resource.checked_out
+    const params = new URLSearchParams(branchList ? {section: "branches"} : {directory: resource.directory})
+    return {route: `/projects/${encodeURIComponent(resource.project_id)}${branchList ? "/git" : ""}?${params}`, environment, title}
+  }
+  return {route: "/files", environment, title, file: {cwd: resource.directory, path: resource.kind === "file" ? resource.path : undefined, projectId: resource.project_id, sessionId: resource.project_id ? undefined : resource.session_id, git: false, mode: "all"}}
 }
 
 const sessionSearchPath = "/api/sessions/search"
@@ -140,6 +122,54 @@ function createCatalog(read: Read) {
       return () => { listeners.delete(listener) }
     },
     load,
+    async resources(query: string, signal: AbortSignal): Promise<ResourceSearch> {
+      await loading
+      const result: ResourceSearch = {query, items: [], error: false, truncated: false}
+      const responses = await Promise.allSettled(connected.map(async environment => {
+        const data = await read<{results: Resource[]; incomplete: boolean; truncated: boolean}>(`${sessionSearchPath}/resources?q=${encodeURIComponent(query)}`, environment, {signal})
+        return {environment, data}
+      }))
+      for (const response of responses) {
+        if (response.status === "rejected") { result.error = true; continue }
+        const {environment, data} = response.value
+        if (!connected.includes(environment)) continue
+        result.error ||= data.incomplete
+        result.truncated ||= data.truncated
+        for (const resource of data.results) result.items.push({
+          id: JSON.stringify([resource.project_id, resource.session_id, resource.directory, resource.path]), kind: resource.kind, environment,
+          name: resource.name, directory: resource.directory, branch: resource.branch,
+          detail: [resource.project_name, resource.kind === "branch" ? undefined : resource.path || resource.branch, resource.directory].filter(Boolean).join(" · "),
+          target: resourceTarget(resource, environment),
+        })
+      }
+      return result
+    },
+    async messages(query: string, retry = false): Promise<MessageSearch> {
+      await loading
+      const result: MessageSearch = {query, items: [], indexed: 0, total: 0, failed: 0, indexing: false, error: false}
+      const responses = await Promise.allSettled(connected.map(async environment => {
+        const data = await read<{
+          matches: {session: Session; turn_id: string; message_id: string; snippet: string}[];
+          progress: {indexed: number; total: number; failed: number}; indexing: boolean; incomplete: boolean;
+        }>(`${sessionSearchPath}/messages?q=${encodeURIComponent(query)}${retry ? "&retry=1" : ""}`, environment)
+        return {environment, data}
+      }))
+      for (const response of responses) {
+        if (response.status === "rejected") { result.error = true; continue }
+        const {environment, data} = response.value
+        result.indexed += data.progress.indexed
+        result.total += data.progress.total
+        result.failed += data.progress.failed
+        result.indexing ||= data.indexing
+        result.error ||= data.incomplete
+        for (const match of data.matches) result.items.push({
+          kind: "conversation", id: match.session.id, environment, session: match.session,
+          name: match.session.name || uiText("对话详情"), detail: match.session.cwd,
+          message: {anchor: JSON.stringify([match.turn_id, match.message_id]), snippet: match.snippet},
+        })
+      }
+      return result
+    },
     async discover(force = false) {
       await loading
       if (discovery) await discovery
@@ -159,13 +189,20 @@ function createCatalog(read: Read) {
   }
 }
 
-function SearchItem({ result, showKind, environmentName, select }: { result: Result; showKind: boolean; environmentName?: string; select: (result: Result) => void }) {
+function MessagePreview({text, query}: {text: string; query: string}) {
+  const term = query.trim().split(/\s+/)[0]
+  const index = term ? text.toLocaleLowerCase().indexOf(term) : -1
+  return <span className="global-search-snippet">{index < 0 ? text : <>{text.slice(0, index)}<mark>{text.slice(index, index + term.length)}</mark>{text.slice(index + term.length)}</>}</span>
+}
+
+function SearchItem({ result, query, showKind, environmentName, select }: { result: Result; query: string; showKind: boolean; environmentName?: string; select: (result: Result) => void }) {
   const Icon = icons[result.kind]
   const detail = [environmentName, result.detail].filter(Boolean).join(" · ")
-  return <Command.Item className="global-search-result" value={identity(result)} onSelect={() => select(result)}>
+  return <Command.Item className="global-search-result" value={resultIdentity(result)} onSelect={() => select(result)}>
     <Icon aria-hidden="true" />
     <span className="global-search-result-text">
       <strong title={result.name}>{result.name}</strong>
+      {result.message && <MessagePreview text={result.message.snippet} query={query} />}
       {detail && <span title={detail}>{detail}</span>}
     </span>
     {showKind && <span className="global-search-result-kind">{uiText(names[result.kind])}</span>}
@@ -177,6 +214,54 @@ function SearchPanel({ source, recent, close, select, conversationsOnly, project
   const catalog = useSyncExternalStore(source.subscribe, source.getSnapshot)
   const term = query.trim().toLocaleLowerCase()
   const searching = !!term
+  const [messageSearch, setMessageSearch] = useState<MessageSearch>()
+  const [resourceSearch, setResourceSearch] = useState<ResourceSearch>()
+  const [searchRetry, setSearchRetry] = useState(0)
+  const retried = useRef(0)
+  const resourcesRetried = useRef(0)
+  useEffect(() => {
+    if (projectsOnly || conversationsOnly) return
+    let disposed = false
+    let retry = searchRetry !== retried.current
+    retried.current = searchRetry
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        const result = await source.messages(term, retry)
+        retry = false
+        if (disposed) return
+        setMessageSearch(result)
+        if (result.indexing || result.indexed < result.total) timer = setTimeout(refresh, 2000)
+      } catch {
+        if (!disposed) setMessageSearch({query: term, items: [], indexed: 0, total: 0, failed: 0, indexing: false, error: true})
+      }
+    }
+    timer = setTimeout(refresh, term ? 200 : 0)
+    return () => { disposed = true; clearTimeout(timer) }
+  }, [term, projectsOnly, conversationsOnly, source, searchRetry])
+  const messages = messageSearch?.query === term ? messageSearch : undefined
+  useEffect(() => {
+    if (!term || projectsOnly || conversationsOnly) return
+    const abort = new AbortController()
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      const discovering = !source.getSnapshot().discovered || source.getSnapshot().discovering
+      try {
+        const result = await source.resources(term, abort.signal)
+        if (!disposed) setResourceSearch(result)
+      } catch {
+        if (!disposed) setResourceSearch({query: term, items: [], error: true, truncated: false})
+      }
+      // Native discovery can add a previously unknown conversation directory.
+      if (!disposed && discovering) timer = setTimeout(refresh, 1000)
+    }
+    const retry = resourcesRetried.current !== searchRetry
+    resourcesRetried.current = searchRetry
+    timer = setTimeout(refresh, retry ? 0 : 200)
+    return () => { disposed = true; clearTimeout(timer); abort.abort() }
+  }, [term, projectsOnly, conversationsOnly, source, searchRetry])
+  const resources = resourceSearch?.query === term ? resourceSearch : undefined
   useEffect(() => { if (searching && !projectsOnly) void source.discover() }, [searching, projectsOnly, source])
 
   const allowedKinds = projectsOnly ? (["project"] as const) : conversationsOnly ? (["conversation"] as const) : kinds
@@ -185,7 +270,11 @@ function SearchPanel({ source, recent, close, select, conversationsOnly, project
     if (!allowed(item)) return []
     const name = item.name.toLocaleLowerCase()
     const index = name.indexOf(term)
-    return index < 0 ? [] : [{ item, rank: name === term ? 0 : index === 0 ? 1 : 2 }]
+    const directories = [item.session?.cwd, ...(item.session?.additional_directories || [])].filter(Boolean)
+    const branches = resources?.items.filter(resource => resource.kind === "directory" && directories.includes(resource.directory)).map(resource => resource.branch) || []
+    const text = [name, item.detail, ...directories, ...branches].join(" ").toLocaleLowerCase().replaceAll("\\", "/")
+    const matchesContext = term.replaceAll("\\", "/").split(/\s+/).every(value => text.includes(value))
+    return !matchesContext ? [] : [{ item, rank: name === term ? 0 : index === 0 ? 1 : index > 0 ? 2 : 3 }]
   }).sort((a, b) => a.rank - b.rank || a.item.name.localeCompare(b.item.name) || identity(a.item).localeCompare(identity(b.item))) : []
   const recentItems = term ? [] : recent.flatMap(key => {
     const item = catalog.results.get(key)
@@ -196,36 +285,46 @@ function SearchPanel({ source, recent, close, select, conversationsOnly, project
     : []
   const sections = term ? allowedKinds.map(kind => ({ key: kind, label: uiText(names[kind]), items: matches.filter(match => match.item.kind === kind).map(match => match.item) }))
     : [{ key: "recent", label: uiText(recentItems.length > 0 ? "最近使用" : projectsOnly ? "项目" : "已有对话"), items: recentItems.length > 0 ? recentItems : fallbackConversations }]
+  if (term && messages?.items.length) sections.push({key: "messages", label: uiText("消息内容"), items: messages.items})
+  for (const kind of resourceKinds) {
+    const items = resources?.items.filter(item => item.kind === kind) || []
+    if (items.length) sections.push({key: kind, label: uiText(names[kind]), items})
+  }
   const hasResults = sections.some(section => section.items.length > 0)
-  const loading = catalog.loading || !projectsOnly && searching && (!catalog.discovered || catalog.discovering)
-  const incomplete = catalog.incomplete || searching && catalog.discoveryIncomplete
+  const loading = catalog.loading || !projectsOnly && searching && (!catalog.discovered || catalog.discovering) || searching && !projectsOnly && !conversationsOnly && (!messages || !resources)
+  const incomplete = catalog.incomplete || searching && (catalog.discoveryIncomplete || !!messages?.error || !!messages?.failed || !!resources?.error)
   const shortcut = navigator.platform.startsWith("Mac") ? "⌘ K" : "Ctrl K"
 
   return <Command label={uiText(projectsOnly ? "打开项目" : conversationsOnly ? "打开已有对话" : "全局搜索")} shouldFilter={false} loop vimBindings={false}>
     <div className="global-search-field">
       <Search aria-hidden="true" />
-      <Command.Input placeholder={uiText(projectsOnly ? "搜索项目…" : conversationsOnly ? "搜索已有对话…" : "搜索项目和对话…")} value={query} onValueChange={setQuery} autoComplete="off" />
+      <Command.Input aria-label={uiText("搜索项目、对话、目录、分支和文件")} placeholder={uiText(projectsOnly ? "搜索项目…" : conversationsOnly ? "搜索已有对话…" : "搜索名称、路径或消息…")} value={query} onValueChange={setQuery} maxLength={200} autoComplete="off" />
       {!conversationsOnly && !projectsOnly && <kbd>{shortcut}</kbd>}
       <Button type="button" variant="ghost" size="icon-sm" onClick={close} aria-label={uiText("关闭")} title={uiText("关闭")}><X aria-hidden="true" /></Button>
     </div>
     <Command.List className="global-search-list" label={uiText("搜索结果")}>
       {sections.map(section => section.items.length > 0 && <Command.Group key={section.key} heading={section.label}>
-        {section.items.map(result => <SearchItem key={identity(result)} result={result} showKind={!term} environmentName={catalog.environments.get(result.environment) || (result.environment === "local" ? undefined : result.environment)} select={select} />)}
+        {section.items.map(result => <SearchItem key={resultIdentity(result)} result={result} query={term} showKind={!term} environmentName={catalog.environments.get(result.environment) || (result.environment === "local" ? undefined : result.environment)} select={select} />)}
       </Command.Group>)}
     </Command.List>
     {loading && !hasResults && <p role="status" className="global-search-status">{uiText("正在加载…")}</p>}
+    {term && !projectsOnly && !conversationsOnly && !resources && hasResults && <p role="status" className="global-search-status">{uiText("正在搜索目录、分支和文件…")}</p>}
+    {messages && (messages.indexing || messages.indexed < messages.total) && <p role="status" className="global-search-status">{uiText("正在补齐消息搜索，已完成 {0}/{1} 个对话", messages.indexed, messages.total)}</p>}
+    {resources?.truncated && <p role="status" className="global-search-status">{uiText("结果较多，请缩小搜索范围")}</p>}
     {!loading && !incomplete && !hasResults && <p role="status" className="global-search-status">{uiText(term ? "没有匹配的结果" : "输入名称开始搜索")}</p>}
     {!loading && incomplete && <div className="global-search-status global-search-error" role="status">
       <span>{uiText("部分搜索结果暂不可用")}</span>
-      <Button type="button" variant="ghost" size="sm" onClick={() => { void source.load(); if (searching) void source.discover(true) }}>{uiText("重试")}</Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => { setSearchRetry(value => value + 1); void source.load(); if (searching) void source.discover(true) }}>{uiText("重试")}</Button>
     </div>}
   </Command>
 }
 
-export function createGlobalSearch(dialog: HTMLDialogElement, { read, navigate }: { read: Read; navigate: (target: Target) => void }) {
+export type SearchOptions = { read: Read; navigate: (target: Target) => void }
+
+export function createGlobalSearch(dialog: HTMLDialogElement, { read, navigate }: SearchOptions, initialRecent = readRecent()) {
   const root = createRoot(dialog)
   const source = createCatalog(read)
-  let recent = readRecent()
+  let recent = initialRecent
   let opener: HTMLElement | undefined
   let selected = false
   const close = () => dialog.close()
@@ -246,12 +345,12 @@ export function createGlobalSearch(dialog: HTMLDialogElement, { read, navigate }
       }
       opener = trigger
       selected = false
-      const select = ({ id, kind, name, environment, session, detail }: Result) => {
+      const select = ({ id, kind, name, environment, session, detail, message, target: resource }: Result) => {
         selected = true
         close()
-        const target: Target = kind === "conversation"
-          ? { route: "/sessions", environment, title: name, conversation: { scope: { kind: "all" }, selected: conversationEnvironmentKey(environment, id), pane: "detail", archived: session?.archived, session } }
-          : { route: `/${kind}s/${encodeURIComponent(id)}`, environment, title: name, terminal: {projectID: id, cwd: detail} }
+        const target: Target = resource || (kind === "conversation"
+          ? { route: "/sessions", environment, title: name, conversation: { scope: { kind: "all" }, selected: conversationEnvironmentKey(environment, id), pane: "detail", archived: session?.archived, session, historyAnchor: message?.anchor } }
+          : { route: `/${kind}s/${encodeURIComponent(id)}`, environment, title: name, terminal: {projectID: id, cwd: detail} })
         if (options?.onSelect) options.onSelect(target)
         else navigate(target)
       }
@@ -278,12 +377,7 @@ export function createGlobalSearch(dialog: HTMLDialogElement, { read, navigate }
       void source.load()
     },
     remember(snapshot: Snapshot) {
-      const resource = snapshotIdentity(snapshot)
-      if (!resource) return
-      const key = identity(resource)
-      if (recent[0] === key) return
-      recent = [key, ...recent.filter(item => item !== key)].slice(0, 12)
-      try { localStorage.setItem(recentKey, JSON.stringify(recent)) } catch { /* Keep recent items in memory. */ }
+      recent = rememberSearchResource(snapshot, recent)
     },
   }
 }

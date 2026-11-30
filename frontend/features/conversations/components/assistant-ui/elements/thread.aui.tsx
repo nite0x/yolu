@@ -198,7 +198,7 @@ const ThreadRoot: FC<ThreadProps & {isEmpty: boolean; autoFocus: boolean}> = ({
           )}
         >
           <AuiIf condition={isNewChatView}>
-            {readOnly ? <p className="text-center text-sm text-muted-foreground">{uiText("此对话尚无已保存的消息或命令记录。")}</p> : (
+            {readOnly && !emptyState ? <p className="text-center text-sm text-muted-foreground">{uiText("此对话尚无已保存的消息或命令记录。")}</p> : (
               <div className={cn("conversation-start", dockComposer && "flex flex-1 flex-col")}>{emptyState || <Welcome />}</div>
             )}
           </AuiIf>

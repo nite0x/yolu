@@ -51,6 +51,9 @@ type Service struct {
 	directoryReservations map[string]directoryReservation
 	mediaOnce             sync.Once
 	mediaKey              [32]byte
+	searchMu              sync.Mutex
+	searchIndexer         *conversationIndexer
+	searchClosed          bool
 }
 
 func New(environment *execution.Service) *Service {
@@ -102,6 +105,7 @@ func (s *Service) releaseUnconnectedBridge(plan model.LaunchPlan) {
 }
 
 func (s *Service) Close() {
+	s.closeSearchIndex()
 	s.codexInstaller.Close()
 	s.CloseChats()
 	s.CloseBridges()

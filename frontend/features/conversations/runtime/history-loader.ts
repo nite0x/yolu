@@ -21,6 +21,7 @@ export function createHistoryLoader(options: {
   snapshot: () => Snapshot;
   lifecycle: () => Lifecycle;
   readOnly: () => boolean;
+  anchor?: () => string | undefined;
   update: (patch: Partial<Snapshot>) => void;
   loaded: (session: Session) => void;
   missing?: (sessionId: string) => void;
@@ -36,7 +37,7 @@ export function createHistoryLoader(options: {
       const cursor = older ? initial.cursor : null;
       if (older && !cursor) return;
       loading = true;
-      options.update({loading: !background || !initial.entries.length, historyError: ""});
+      options.update({loading: !background || !initial.entries.length});
       const current = () => observed.generation === options.lifecycle().generation;
       try {
         let page = await options.request<History>(`${options.base()}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {signal: observed.signal});
@@ -44,7 +45,7 @@ export function createHistoryLoader(options: {
         if (cursor && page.next_cursor === cursor) throw new Error(uiText("历史分页游标重复"));
         let fresh = page.entries;
         const cursors = new Set<string>();
-        while (!older && page.next_cursor && (savedKeys.size > 0 && !fresh.some(e => savedKeys.has(entryKey(e))) || !options.readOnly() && page.has_user_message === false && !fresh.some(e => e.kind === "user"))) {
+        while (!older && page.next_cursor && (options.anchor?.() && !fresh.some(e => entryKey(e) === options.anchor?.()) || savedKeys.size > 0 && !fresh.some(e => savedKeys.has(entryKey(e))) || !options.readOnly() && page.has_user_message === false && !fresh.some(e => e.kind === "user"))) {
           if (cursors.has(page.next_cursor)) throw new Error(uiText("历史分页游标重复"));
           cursors.add(page.next_cursor);
           page = await options.request<History>(`${options.base()}/history?cursor=${encodeURIComponent(page.next_cursor)}`, {signal: observed.signal});
@@ -56,7 +57,7 @@ export function createHistoryLoader(options: {
         const live = snapshot.terminal?.entries.filter(e => e.status === "inProgress" || observed.revision !== lifecycle.revision) || [];
         const session = {...snapshot.session, ...page.session};
         if (observed.sessionRevision !== lifecycle.sessionRevision && snapshot.session) session.name = snapshot.session.name;
-        options.update({session, entries: mergeEntries(entries, live), cursor: older || !savedKeys.size ? page.next_cursor || null : snapshot.cursor});
+        options.update({session, entries: mergeEntries(entries, live), cursor: older || !savedKeys.size ? page.next_cursor || null : snapshot.cursor, historyError: "", historyErrorCode: undefined, historyErrorOlder: undefined});
         options.loaded(session);
         for (const entry of fresh) savedKeys.add(entryKey(entry));
         if (!older && observed.revision === options.lifecycle().revision) options.synchronized();
@@ -66,7 +67,7 @@ export function createHistoryLoader(options: {
           if (!older && !background && status === 404 && initial.session?.id) {
             options.missing?.(initial.session.id);
           }
-          options.update({historyError: (error as Error).message});
+          options.update({historyError: (error as Error).message, historyErrorCode: (error as {code?: string}).code, historyErrorOlder: older});
         }
       } finally {
         if (current()) { loading = false; options.update({loading: false}); }

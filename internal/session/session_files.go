@@ -123,6 +123,13 @@ func (a *Service) SessionFilesHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Service) fileRoots(ctx context.Context, record model.Session) []string {
+	return a.fileRootsWithCache(ctx, record, nil)
+}
+
+type fileRootKey struct{ directory, project, role, access string }
+
+// A request can validate the same binding shared by many conversations once.
+func (a *Service) fileRootsWithCache(ctx context.Context, record model.Session, cache map[fileRootKey]string) []string {
 	managed, err := a.Execution.Store.SessionBindingsManaged(record.ID)
 	if err != nil {
 		return nil
@@ -136,8 +143,20 @@ func (a *Service) fileRoots(ctx context.Context, record model.Session) []string 
 		return dirs
 	}
 	for _, binding := range bindings {
+		key := fileRootKey{binding.Directory, binding.ProjectID, binding.Role, binding.Access}
+		if directory, found := cache[key]; found {
+			if directory != "" {
+				dirs = append(dirs, directory)
+			}
+			continue
+		}
+		directory := ""
 		if current, err := a.validateStoredBinding(ctx, binding, false); err == nil {
 			dirs = append(dirs, current.Directory)
+			directory = current.Directory
+		}
+		if cache != nil {
+			cache[key] = directory
 		}
 	}
 	return dirs

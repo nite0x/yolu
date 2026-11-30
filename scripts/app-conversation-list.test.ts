@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { patchConversationList } from "../frontend/features/conversations/list/list"
 import { conversationTree } from "../frontend/features/conversations/list/tree"
 import { ConversationList, ConversationScopes } from "../frontend/features/conversations/list/browser"
+import { conversationContext } from "../frontend/entities/conversations/context"
 import type { Session } from "../frontend/entities/conversations/catalog"
 import { uiText } from "../frontend/shared/i18n/index"
 
@@ -149,10 +150,18 @@ test("grouped list omits project chevrons, middle-truncates long branch and dire
 })
 
 test("grouped list keeps main-branch project rows single-line, aggregates collapsed status signals, and renders compact recent badges", () => {
+  const overview = {projects: [{id: "app", name: "App", path: "/repo/app", worktrees: [
+    {path: "/repo/app/", branch: "develop"},
+    {path: "/repo/worktrees/feat", branch: "feature/ui"},
+    {path: "/repo/worktrees/shared", branch: "develop"},
+    {path: "/repo/worktrees/main", branch: "main"},
+  ]}]}
   const sessions: Session[] = [
     {id: "assistant-chat", name: "Assistant chat", cwd: "/tmp/yolu", yolu_assistant: true, updated_at: 60},
-    {id: "main-chat", name: "Main chat", cwd: "/repo/app", primary_project_id: "app", updated_at: 40, context: {project: "App", projectID: "app", branch: "main", cwd: "/repo/app", kind: "Project"}},
-    {id: "wt-chat", name: "Worktree chat", cwd: "/repo/worktrees/feat", primary_project_id: "app", updated_at: 30, context: {project: "App", projectID: "app", branch: "feature/ui", cwd: "/repo/worktrees/feat", kind: "Worktree"}},
+    {id: "main-chat", name: "Main chat", cwd: "/repo/app", primary_project_id: "app", updated_at: 40, context: conversationContext("/repo/app", overview, "app")},
+    {id: "wt-chat", name: "Worktree chat", cwd: "/repo/worktrees/feat", primary_project_id: "app", updated_at: 30, context: conversationContext("/repo/worktrees/feat", overview, "app")},
+    {id: "shared-chat", name: "Same branch", cwd: "/repo/worktrees/shared", primary_project_id: "app", updated_at: 29, context: conversationContext("/repo/worktrees/shared", overview, "app")},
+    {id: "other-main-chat", name: "Different main branch", cwd: "/repo/worktrees/main", primary_project_id: "app", updated_at: 28, context: conversationContext("/repo/worktrees/main", overview, "app")},
     {id: "unread-chat", name: "Unread chat", cwd: "/repo/api", primary_project_id: "api", updated_at: 20, unread: true},
     {id: "waiting-chat", name: "Waiting chat", cwd: "/repo/ops", primary_project_id: "ops", updated_at: 15, chat_status: "waiting", unread: true},
     {id: "cloud-chat", name: "Cloud chat", cwd: "", provider: "codex-cloud", cloud_environment: "apix", updated_at: 50},
@@ -180,6 +189,9 @@ test("grouped list keeps main-branch project rows single-line, aggregates collap
   assert(appGroup.querySelector('.session-collection-actions > button.session-collection-create[data-action="project-conversation-new"]'))
   assert.equal(appGroup.querySelector('[data-conversation-session="main-chat"] .session-browser-item-meta'), null)
   assert(appGroup.querySelector('[data-conversation-session="wt-chat"] .session-browser-item-branch'))
+  assert.equal(appGroup.querySelector('[data-conversation-session="shared-chat"] .session-browser-item-branch'), null)
+  assert(appGroup.querySelector('[data-conversation-session="shared-chat"] .session-browser-item-location'))
+  assert.equal(appGroup.querySelector('[data-conversation-session="other-main-chat"] .session-browser-item-branch')?.textContent, "main")
 
   const apiGroup = doc.querySelector('[data-collection="project"][aria-label="API"]')!
   assert(apiGroup.querySelector('.session-workspace-unread.session-browser-unread-dot'))
@@ -190,6 +202,7 @@ test("grouped list keeps main-branch project rows single-line, aggregates collap
   assert.equal(recentGroup.querySelector('.session-recent-toggle')?.textContent, uiText("最近"))
   assert.equal(recentGroup.querySelector('[data-conversation-session="wt-chat"] .session-browser-item-meta'), null)
   assert(recentGroup.querySelector('[data-conversation-session="wt-chat"] .session-browser-item-badge-worktree'))
+  assert.equal(recentGroup.querySelector('[data-conversation-session="main-chat"] .session-browser-item-badge-worktree'), null)
   assert(recentGroup.querySelector('[data-conversation-session="cloud-chat"] .session-browser-item-badge'))
   dom.window.close()
 })

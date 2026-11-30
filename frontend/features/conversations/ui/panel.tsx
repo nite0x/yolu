@@ -28,6 +28,7 @@ import {sendShortcut} from "@/shared/hooks/use-send-shortcut"
 import {draftTitle} from "../model/draft-title"
 import {useSessionDirectories} from "./session-directories"
 import {ChatToolGroup} from "./tool-activity"
+import {HistoryFeedback, HistoryUnavailable} from "./history-feedback"
 
 function ConversationDraftTitle({controller}: {controller: ChatController}) {
   const preview = useChatState(controller, state => draftTitle(state.draft));
@@ -364,10 +365,10 @@ export function ChatPanel({controller}: {controller: ChatController}) {
       onChange={event => {
         if (event.target instanceof HTMLTextAreaElement && event.target.closest(".aui-composer-root")) controller.setDraft(event.target.value);
       }}
-      beforeThread={state.historyError && <Alert variant="destructive" className="shrink-0 rounded-none"><AlertDescription>{state.historyError}</AlertDescription></Alert>}
+      beforeThread={state.historyError && <HistoryFeedback error={state.historyError} code={state.historyErrorCode} provider={state.provider} loading={state.loading} hasMessages={messages.length > 0} onRetry={() => void controller.history(!!state.historyErrorOlder)} />}
       thread={{
         dockComposer: !readOnly,
-        emptyState: !readOnly && !state.session && <ConversationCreationSetup controller={controller} cloud={cloud} disabled={state.submitting}>{!cloud && !assistantDraft && directories.creation}{state.cloudEnvironment !== undefined && <CloudEnvironmentField controller={controller} selected={state.cloudEnvironment} disabled={state.submitting} />}</ConversationCreationSetup>,
+        emptyState: state.historyError ? <HistoryUnavailable /> : !readOnly && !state.session && <ConversationCreationSetup controller={controller} cloud={cloud} disabled={state.submitting}>{!cloud && !assistantDraft && directories.creation}{state.cloudEnvironment !== undefined && <CloudEnvironmentField controller={controller} selected={state.cloudEnvironment} disabled={state.submitting} />}</ConversationCreationSetup>,
         composerStatus: !readOnly && <>{!cloud && !occupied && directories.composer}<div className="chat-composer-status">{feedback}<ChatRunIndicator controller={controller} portal={panel} /></div></>, components: chatComponents,
         autoFocus: !!controller.options.focusComposer && !readOnly && !state.session && !document.documentElement.hasAttribute("data-workspace-inactive"), readOnly,
         composer: occupied ? null : question ? <QuestionComposer key={questionDraftKey(question, state.chat.id)} approval={question} controller={controller} /> : undefined,

@@ -113,7 +113,7 @@ func Diagnose(ctx context.Context, open func(context.Context, ...string) (acp.Cl
 		ID:      "auth",
 		Name:    "登录与对话接口",
 		Status:  "ok",
-		Message: "已完成认证并成功读取对话列表",
+		Message: "已成功读取对话列表；尚未验证历史加载",
 	})
 	return report
 }

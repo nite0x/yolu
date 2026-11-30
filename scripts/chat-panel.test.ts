@@ -2332,3 +2332,71 @@ test("Worktree execution creates only on send and reuses the directory after a f
     assert.equal(sent[1].body.cwd,worktree);assert.equal(sent[1].body.project_id,'p');
   } finally {h.dispose();}
 });
+
+for (const readOnly of [false, true]) test(`failed history has a recoverable existing-conversation state (readOnly=${readOnly})`, async () => {
+  const agySession = {...session, provider: "agy" as const};
+  let attempts = 0;
+  let finish!: (value: unknown) => void;
+  const recovered: Entry = {id:"saved",turn_id:"turn",kind:"assistant",text:"Recovered history",status:"completed"};
+  const h = mount(true, [], {readOnly, session:agySession, request:async path => {
+    if (path.endsWith('/history')) {
+      if (++attempts === 1) throw Object.assign(new Error('Session not found: original-id <script>literal</script>'), {status:503,code:'history_session_unavailable'});
+      return new Promise(resolve => {finish=resolve;}) as any;
+    }
+    if (path.endsWith('/bindings')) return {bindings:[]} as any;
+    return idleChat() as any;
+  }});
+  try {
+    const alert = () => h.w.document.querySelector<HTMLElement>('[data-history-feedback]');
+    await until(alert);
+    assert.match(alert()!.textContent!, /Other/);
+    assert.match(alert()!.textContent!, /导入后的新会话/);
+    assert.equal(alert()!.querySelector('details')!.open, false);
+    assert.equal(alert()!.querySelector('script'), null);
+    assert.match(h.w.document.body.textContent!, /历史记录尚未加载/);
+    assert(!h.w.document.querySelector('.conversation-welcome-title'));
+    assert(!h.w.document.body.textContent!.includes('此对话尚无已保存的消息或命令记录。'));
+    if (!readOnly) h.type('Keep this draft');
+    alert()!.querySelector<HTMLButtonElement>('button')!.click();
+    await until(() => alert()?.querySelector('button')?.disabled);
+    assert.equal(attempts, 2);
+    assert.match(alert()!.textContent!, /正在重试/);
+    finish({session:agySession,entries:[recovered]});
+    await until(() => !alert() && h.w.document.body.textContent!.includes('Recovered history'));
+    assert(!h.w.document.body.textContent!.includes('历史记录尚未加载'));
+    if (!readOnly) assert.equal(h.input().value, 'Keep this draft');
+    assert.deepEqual(h.errors, []);
+  } finally {h.dispose();}
+});
+
+test("failed history refresh preserves visible messages and draft until retry succeeds", async () => {
+  let fail = false;
+  const entry: Entry = {id:'saved',turn_id:'turn',kind:'assistant',text:'Previously loaded message',status:'completed'};
+  const h = mount(true, [], {request:async path => {
+    if (path.endsWith('/history')) {
+      if (fail) throw Object.assign(new Error('Get upstream: context deadline exceeded'), {status:503,code:'history_timeout'});
+      return {session,entries:[entry]} as any;
+    }
+    if (path.endsWith('/bindings')) return {bindings:[]} as any;
+    return idleChat() as any;
+  }});
+  try {
+    await until(() => h.input() && h.w.document.body.textContent!.includes(entry.text!));
+    h.type('Unsent task'); fail = true;
+    openSessionMenu(h);
+    await until(() => h.w.document.querySelector('[role="menuitem"]'));
+    [...h.w.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '刷新历史')!.click();
+    await until(() => h.w.document.querySelector('[data-history-feedback]'));
+    assert.match(h.w.document.body.textContent!, /历史记录读取超时/);
+    assert.match(h.w.document.body.textContent!, /已保留当前显示的消息/);
+    assert(h.w.document.body.textContent!.includes(entry.text!));
+    assert.equal(h.input().value, 'Unsent task');
+    assert(!h.w.document.body.textContent!.includes('历史记录尚未加载'));
+    fail = false;
+    h.w.document.querySelector<HTMLButtonElement>('[data-history-feedback] button')!.click();
+    await until(() => !h.w.document.querySelector('[data-history-feedback]'));
+    assert.equal(h.input().value, 'Unsent task');
+    assert(h.w.document.body.textContent!.includes(entry.text!));
+    assert.deepEqual(h.errors, []);
+  } finally {h.dispose();}
+});

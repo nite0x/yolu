@@ -2,7 +2,7 @@ import {uiText, uiLocale} from "@/shared/i18n"
 import {Fragment} from "react"
 import {ConversationCreationIntro} from "@/shared/ui/conversation-surface"
 import {ShortcutBadge} from "@/shared/ui/resource-icons"
-import {Search, ArrowLeft, X, ChevronUp, ChevronsDownUp, ChevronsUpDown, Pin, GitBranch, Cloud, RotateCw, Folder, FolderOpen, MessageSquare, CircleAlert, Files, Maximize2, LoaderCircle, CircleHelp, CircleStop, ArrowRightLeft, CircleCheck, Columns2, SquarePen, SquareSplitHorizontal, ListFilter as ListFilterIcon, type LucideIcon} from "lucide-react"
+import {Search, ArrowLeft, LayoutDashboard, X, ChevronUp, ChevronsDownUp, ChevronsUpDown, Pin, GitBranch, Cloud, RotateCw, Folder, FolderOpen, MessageSquare, CircleAlert, Files, Maximize2, LoaderCircle, CircleHelp, CircleStop, ArrowRightLeft, CircleCheck, Columns2, SquarePen, SquareSplitHorizontal, ListFilter as ListFilterIcon, type LucideIcon} from "lucide-react"
 import {AgentIcon} from "@/entities/conversations/agent-icon"
 import {ListCreateButton, ListFilter, ListSearch} from "@/shared/ui/list-controls"
 import {Button} from "@/shared/ui/primitives/button"
@@ -162,10 +162,10 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
     const general = isGeneralConversationDirectory(s.cwd)
     const directory = general ? uiText("普通对话") : s.cwd.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || s.cwd
     const branch = s.context?.branch || ""
-    const defaultBranch = !branch || /^(main|master)$/i.test(branch)
-    const showBranch = collection === "project" && !!branch && (!defaultBranch || showProjectDirectory)
+    const differentBranch = !!branch && branch !== s.context?.mainBranch
+    const showBranch = collection === "project" && differentBranch
     const showRecentCloud = isRecentSection && cloud
-    const showRecentBranch = isRecentSection && !cloud && (s.context?.kind === "Worktree" || (!!branch && !defaultBranch))
+    const showRecentBranch = isRecentSection && !cloud && (s.context?.kind === "Worktree" || differentBranch)
     const branchMatch = search ? branch.toLowerCase().indexOf(search) : -1
     const pathMatch = search ? s.cwd.toLowerCase().indexOf(search) : -1
     const matchValue = branchMatch >= 0 ? branch : s.cwd
@@ -199,7 +199,7 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
       </span> : !isRecentSection && (showProject || showPath || showBranch || showEnvironment) && <span className="session-browser-item-meta">
         {showBranch && <span className="session-browser-item-branch" title={branch}><GitBranch aria-hidden="true" /><MiddleTruncate text={branch} /></span>}
         {showProject && <span className="session-browser-item-project" title={`${s.cwd}${s.context?.branch ? `\n${s.context.branch}` : ""}`}>
-          <span>{s.context?.project}</span>{s.context?.branch && <span className="session-browser-item-branch"><GitBranch aria-hidden="true" /><MiddleTruncate text={s.context.branch} /></span>}
+          <span>{s.context?.project}</span>{differentBranch && <span className="session-browser-item-branch"><GitBranch aria-hidden="true" /><MiddleTruncate text={branch} /></span>}
         </span>}
         {showPath && (collection && !general
           ? <span className="session-browser-item-directory session-browser-item-location" title={s.cwd}><Folder aria-hidden="true" /><MiddleTruncate text={directory} /></span>
@@ -277,7 +277,7 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
         {collection && !isRecentSection && (group.href || group.collection !== "cloud") && <span className="session-collection-actions">
           {group.href && <Button asChild variant="ghost" size="icon-sm" className="session-collection-details transition-colors">
             <a href={group.href} data-collection-href={group.href} data-collection-environment={group.environment} data-collection-name={group.name}
-              aria-label={uiText("打开项目详情：{0}", group.name)} title={uiText("打开项目详情：{0}", group.name)}><FolderOpen aria-hidden="true" /></a>
+              aria-label={uiText("打开项目详情：{0}", group.name)} title={uiText("打开项目详情：{0}", group.name)}><LayoutDashboard aria-hidden="true" /></a>
           </Button>}
           {group.collection !== "cloud" && <Button type="button" variant="ghost" size="icon-sm" className="session-collection-create transition-colors"
             data-action={group.href ? "project-conversation-new" : undefined}

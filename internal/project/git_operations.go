@@ -87,9 +87,36 @@ func InspectGit(ctx context.Context, p model.Project) (GitOverview, error) {
 			v.Current = t.Branch
 		}
 	}
-	raw, err := execution.Git(ctx, p.Path, "for-each-ref", "--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(symref)", "refs/heads", "refs/remotes")
+	v.Branches, err = ReadGitBranches(ctx, p.Path, trees)
 	if err != nil {
 		return v, err
+	}
+	for _, b := range v.Branches {
+		if b.Ref == "refs/heads/master" {
+			v.Project.HasMaster = true
+		}
+		if b.Kind == "remote" && strings.HasSuffix(b.Name, "/master") && (v.MasterSource == "" || b.Name == "origin/master") {
+			v.MasterSource = b.Ref
+		}
+	}
+	remotes, err := execution.Git(ctx, p.Path, "remote")
+	if err != nil {
+		return v, err
+	}
+	for _, name := range strings.Fields(remotes) {
+		u, _ := execution.Git(ctx, p.Path, "remote", "get-url", name)
+		v.Remotes = append(v.Remotes, GitRemote{Name: name, URL: RedactRemote(strings.TrimSpace(u))})
+	}
+	v.MasterHint = "创建新分支时可选择任意本地或远端来源。"
+	return v, nil
+}
+
+// ReadGitBranches shares native branch parsing with global search.
+func ReadGitBranches(ctx context.Context, directory string, trees []model.Worktree) ([]GitBranch, error) {
+	branches := []GitBranch{}
+	raw, err := execution.Git(ctx, directory, "for-each-ref", "--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, err
 	}
 	for _, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
 		fields := strings.Split(line, "\t")
@@ -111,24 +138,9 @@ func InspectGit(ctx context.Context, p model.Project) (GitOverview, error) {
 				b.Worktrees = append(b.Worktrees, t.Path)
 			}
 		}
-		if b.Ref == "refs/heads/master" {
-			v.Project.HasMaster = true
-		}
-		if b.Kind == "remote" && strings.HasSuffix(b.Name, "/master") && (v.MasterSource == "" || b.Name == "origin/master") {
-			v.MasterSource = b.Ref
-		}
-		v.Branches = append(v.Branches, b)
+		branches = append(branches, b)
 	}
-	remotes, err := execution.Git(ctx, p.Path, "remote")
-	if err != nil {
-		return v, err
-	}
-	for _, name := range strings.Fields(remotes) {
-		u, _ := execution.Git(ctx, p.Path, "remote", "get-url", name)
-		v.Remotes = append(v.Remotes, GitRemote{Name: name, URL: RedactRemote(strings.TrimSpace(u))})
-	}
-	v.MasterHint = "创建新分支时可选择任意本地或远端来源。"
-	return v, nil
+	return branches, nil
 }
 
 func RedactRemote(raw string) string {

@@ -77,7 +77,7 @@ func (a *Service) scanACPCatalog(ctx context.Context, provider string, scope ses
 	return found, err
 }
 
-func (a *Service) readACPSessionHistory(ctx context.Context, record model.Session) (SessionHistory, error) {
+func (a *Service) readACPSessionHistory(ctx context.Context, record model.Session, fullText ...bool) (SessionHistory, error) {
 	history := SessionHistory{
 		Session: codex.Session{
 			Provider:  record.Provider,
@@ -101,6 +101,7 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 	defer acp.CloseSession(c, record.ID, record.Provider != model.ProviderCursor)
 
 	reducer := newACPUpdateReducer()
+	reducer.fullText = len(fullText) > 0 && fullText[0]
 	setup, err := acp.ReplaySession(loadCtx, c, record.ID, map[string]any{
 		"sessionId":  record.ID,
 		"cwd":        record.Cwd,
@@ -528,6 +529,7 @@ type acpUpdateReducer struct {
 	userMessageID string
 	title         string
 	live          bool
+	fullText      bool
 }
 
 func newACPUpdateReducer() *acpUpdateReducer {
@@ -552,7 +554,7 @@ func (r *acpUpdateReducer) startTurn(text string, images []string, messageID str
 		ID:     "user",
 		TurnID: r.currentTurn(),
 		Kind:   "user",
-		Text:   boundedChatText(text),
+		Text:   r.messageText(text),
 		Images: images,
 		Status: "completed",
 	})
@@ -562,6 +564,13 @@ func (r *acpUpdateReducer) entries() []HistoryEntry {
 	out := make([]HistoryEntry, len(r.list))
 	copy(out, r.list)
 	return out
+}
+
+func (r *acpUpdateReducer) messageText(text string) string {
+	if r.fullText {
+		return text
+	}
+	return boundedChatText(text)
 }
 
 func (r *acpUpdateReducer) apply(u acp.SessionUpdate) string {
@@ -583,7 +592,7 @@ func (r *acpUpdateReducer) apply(u acp.SessionUpdate) string {
 			r.userMessageID = u.MessageID
 		}
 		idx := r.byID["user"]
-		r.list[idx].Text = boundedChatText(r.list[idx].Text + text)
+		r.list[idx].Text = r.messageText(r.list[idx].Text + text)
 		r.list[idx].Images = append(r.list[idx].Images, images...)
 
 	case "agent_message_chunk":
@@ -597,7 +606,7 @@ func (r *acpUpdateReducer) apply(u acp.SessionUpdate) string {
 		}
 		if id != "" {
 			idx := r.byID[id]
-			r.list[idx].Text = boundedChatText(r.list[idx].Text + text)
+			r.list[idx].Text = r.messageText(r.list[idx].Text + text)
 			r.list[idx].Images = append(r.list[idx].Images, images...)
 			r.lastKind = "assistant"
 			r.lastMsgID = id
@@ -613,7 +622,7 @@ func (r *acpUpdateReducer) apply(u acp.SessionUpdate) string {
 			ID:     id,
 			TurnID: r.currentTurn(),
 			Kind:   "assistant",
-			Text:   boundedChatText(text),
+			Text:   r.messageText(text),
 			Images: images,
 			Status: "inProgress",
 		})

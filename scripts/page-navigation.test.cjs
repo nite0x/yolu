@@ -125,6 +125,21 @@ test('one shared navigator is mounted on the initial page without a rail inset',
   assert.equal(h.messages.get(nav).findLast(message=>message.type==='workhub:navigation-route').route,'/settings');
 });
 
+for (const desktop of [false, true]) test(`message search restores its anchor in an existing pane (${desktop ? 'desktop' : 'browser'})`, t => {
+  const h = harness(t, '#/projects', {desktop});
+  open(h, conversation('search-session'));
+  const reader = h.frames().find(frame => frame !== h.workspace);
+  h.ready(reader);
+  const before = h.frames().length;
+  const target = conversation('search-session');
+  target.conversation.historyAnchor = JSON.stringify(['old-turn', 'old-message']);
+  h.search.navigate(target);
+  const restored = h.messages.get(reader).findLast(message => message.type === 'workhub:page-restore');
+  assert.equal(restored.snapshot.conversation.historyAnchor, target.conversation.historyAnchor);
+  assert.equal(h.frames().length, before);
+  assert.equal(reader.hidden, false);
+});
+
 test('desktop home opens conversations in the current environment', t => {
   const h = harness(t, '#/projects', {desktop:true});
   open(h,{route:'/projects/app',environment:'remote'});
@@ -831,6 +846,20 @@ test('persisted layout restores across restart, migrates legacy 3-column state, 
   for (const frame of migrated.frames()) migrated.ready(frame);
   assert.equal(visible(migrated).length, 2);
   assert.equal(visible(migrated)[0].dataset.focused, 'true');
+});
+
+for (const desktop of [false, true]) test(`global file search opens the right preview and retains its conversation (desktop=${desktop})`,t=>{
+  const h=harness(t,'#/projects',{desktop,width:1280,height:800});
+  open(h,conversation('search-reader'));
+  const reader=visible(h)[0];
+  h.ready(reader);
+  const source=reader.src;
+  h.search.navigate({route:'/files',environment:'remote',title:'权限.ts',file:{cwd:'/repo/worktree',projectId:'app',path:'src/权限.ts',git:false,mode:'all'}});
+  assert.equal(visible(h).length,1);
+  assert.equal(reader.src,source);
+  assert.equal(h.w.document.body.hasAttribute('data-right-panel-open'),true);
+  assert.equal(h.w.document.querySelectorAll('#workspaceRightPanel [role="tab"]').length,1);
+  assert(h.w.document.querySelector('#workspaceRightPanel').textContent.includes('权限.ts'));
 });
 
 for (const desktop of [false, true]) test(`independent right multi-tab panel opens files from conversations, preserves tabs across switches, and persists (desktop=${desktop})`, async t => {

@@ -131,6 +131,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
           windowStart:Number.isSafeInteger(savedView.windowStart) && savedView.windowStart >= 0 ? savedView.windowStart : 0, locateSelection:null,
           statusFilter:savedView.statusFilter || 'all', environmentFilter:savedView.environmentFilter || '',
           archived:!!savedView.archived, selected:savedView.selected, requestedSession:savedView.selected || null,
+          historyAnchor:savedView.historyAnchor,
           pane:document.documentElement.hasAttribute('data-workspace-conversation') ? 'detail' : savedView.pane || 'detail', creating:!!savedView.creating && !sessionReadOnly && !navigationOnly, creatingYoluAssistant:!!savedView.creatingYoluAssistant && activeEnvironment === 'local', draftExecution:savedView.draftExecution, target:null,
           requestID:(window.WorkHubConversations.current.requestID || 0) + 1, requestKey:null, loading:false, checkedAt:0,
         });

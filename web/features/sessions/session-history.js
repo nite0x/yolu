@@ -189,6 +189,7 @@ function openSessionHistoryPanel(session = null, context = {}) {
     window.WorkHubAssistant.open({
       overview: {projects: overview.projects}, focusComposer:!!context.focusComposer,
       draftId: context.draftId,
+      historyAnchor: context.historyAnchor,
       target: context.target, draftTarget: context.draftTarget, draftExecution: context.draftExecution, updateDraftBindings: context.updateDraftBindings, session: session ? cached || { id: session, name: uiText("对话详情"), cwd: '' } : null, environment, environmentName: environmentName(environment), readOnly: readonly, persistDraft: true,
       managed: (session, action) => window.dispatchEvent(new CustomEvent("workhub:session-managed", {detail:{session,action,environment}})),
       loaded: loaded => { if (sessionHistoryState === currentPanel) context.loaded?.(loaded); },

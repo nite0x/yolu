@@ -43,6 +43,8 @@ button{font:inherit;cursor:pointer}
 .global-search-result-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .global-search-result-text strong { font-size: var(--yolu-font-size-row); font-weight: var(--yolu-font-weight-row); }
 .global-search-result-text span, .global-search-result-kind { color: var(--yolu-muted-ink); font-size: var(--yolu-font-size-label); }
+.global-search-result-text .global-search-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--yolu-foreground); font-size: var(--yolu-font-size-compact); }
+.global-search-snippet mark { background: var(--yolu-selected); color: inherit; font-weight: var(--yolu-font-weight-row); }
 .global-search-result-kind { flex: none; }
 .global-search-status { margin: 0; padding: 10px 14px; color: var(--yolu-muted-ink); font-size: var(--yolu-font-size-compact); }
 .global-search-error { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
