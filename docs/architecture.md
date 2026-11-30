@@ -148,3 +148,18 @@ validation, and Go tests for creation receipts and lock ordering. The Chromium
 suite in `scripts/browser` exercises the real embedded UI, Git and SQLite with a
 deterministic provider fixture. It does not contact a model or use personal
 projects. Native window commands still require platform-specific desktop checks.
+
+## Bounded transport and shutdown work
+
+ACP writers serialize frames through a cancellable gate. A caller deadline while
+writing closes the unusable transport so a partial frame cannot corrupt the next
+request. Waiting callers do not allocate writer goroutines. Event overflow closes
+the transport with an explicit error instead of silently dropping updates or RPC
+requests requiring permission replies. Normal event and response ordering remains
+owned by the existing reader and event pump.
+
+Memory authorization and Engram execution share one eight-second request budget.
+Binding lookup uses a context-aware query, including the wait for the metadata
+store's single connection. Revoking a grant cancels both authorization and provider
+work. Terminal manager shutdown signals its bounded set of sessions concurrently
+under one three-second deadline; concurrent close calls share the same shutdown.

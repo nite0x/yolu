@@ -16,5 +16,16 @@
     "projects": {},
     "settings": {},
     "terminal": {}
+  },
+  "hostGlobals": {
+    "WorkHubAssistant": ["core", "features"],
+    "WorkHubBrowser": ["core", "features"],
+    "WorkHubConversations": ["core", "features"],
+    "WorkHubPage": ["core", "features"],
+    "WorkHubUI": ["core", "features"],
+    "WorkHubListWidth": ["core", "features"],
+    "WorkHubLayout": ["core/page-host.js"],
+    "WorkHubApp": ["core/page-host.js"],
+    "WorkHubDesktopWindow": ["core/page-host.js"]
   }
 }

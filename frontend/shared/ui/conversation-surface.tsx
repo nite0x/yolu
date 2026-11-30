@@ -129,12 +129,20 @@ export function ConversationHeader({title, titleID, titleHint, context, actions,
 export function ConversationWorkingContext({id, trigger, triggerTitle, header, children}: {id?: string; trigger?: ReactNode; triggerTitle?: string; header?: ReactNode; children: ReactNode}) {
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
-    const inDialog = (event: Event) => event.target instanceof Element && event.target.closest("dialog[open]")
+    const inDialog = (event: Event) => {
+      const dialog = event.target instanceof Element ? event.target.closest("dialog[open]") : null
+      // The conversation itself can live inside an open inline dialog. Only a
+      // separate child modal owns Escape and outside-pointer dismissal.
+      return dialog && !dialog.contains(details.current)
+    }
     const closeOutside = (event: PointerEvent) => {
       if (details.current?.open && !event.composedPath().includes(details.current) && !inDialog(event)) details.current.open = false
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !details.current?.open || inDialog(event)) return
+      if (event.key !== "Escape" || !details.current?.open || inDialog(event)) return
+      // An unrelated tooltip can consume Escape during document capture. The
+      // context trigger still owns its own dismissal; nested controls keep theirs.
+      if (event.defaultPrevented && event.target !== details.current.firstElementChild) return
       event.preventDefault()
       details.current.open = false
       details.current.querySelector<HTMLElement>(":scope > summary")?.focus()

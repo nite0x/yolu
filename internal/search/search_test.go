@@ -2,10 +2,34 @@ package search
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestMatchJSONPreservesSourceAndMessageIdentity(t *testing.T) {
+	match := Match{
+		Source:  Source{ID: "session", Provider: "codex", Owner: "account"},
+		Message: Message{ID: "message", TurnID: "turn", Kind: "assistant"},
+		Snippet: "matching text",
+	}
+	raw, err := json.Marshal(match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Source  Source  `json:"source"`
+		Message Message `json:"message"`
+		Snippet string  `json:"snippet"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Source != match.Source || decoded.Message != match.Message || decoded.Snippet != match.Snippet {
+		t.Fatalf("match identities lost: %s", raw)
+	}
+}
 
 func TestSearchSnapshotsChineseAndIsolation(t *testing.T) {
 	ctx := context.Background()

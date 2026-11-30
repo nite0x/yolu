@@ -2,15 +2,19 @@ import {readFile, readdir, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const extensions = ['.ts', '.tsx', '.css', '.json'];
-const sourceFile = file => /\.(?:tsx?|css)$/.test(file);
+const extensions = ['.ts', '.tsx', '.js', '.css', '.json'];
+const sourceFile = file => /\.(?:tsx?|js|css)$/.test(file);
 
 // Tokenize strings/comments separately so quoted examples and comments cannot
 // become dependencies. Includes re-exports, type queries and literal imports.
+function codeTokens(source) {
+  return [...source.matchAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]/g)]
+    .map(match => match[0]).filter(token => !token.startsWith('//') && !token.startsWith('/*'));
+}
+
 export function importSpecifiers(source, css = false) {
   if (css) return [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@import\s+["']([^"']+)["']/g)].map(match => match[1]);
-  const tokens = [...source.matchAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]/g)]
-    .map(match => match[0]).filter(token => !token.startsWith('//') && !token.startsWith('/*'));
+  const tokens = codeTokens(source);
   const quoted = value => /^["']/.test(value || '');
   const imports = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -108,10 +112,41 @@ export async function checkFrontendArchitecture(root, rules) {
   return {files:files.length, errors};
 }
 
+// Host adapters are active classic scripts. Check their explicit global
+// contracts without treating generated bundles as handwritten feature modules.
+export async function checkHostAdapters(root, rules) {
+  const files = [...await listSources(path.join(root, 'core')), ...await listSources(path.join(root, 'features'))]
+    .filter(file => file.endsWith('.js'));
+  const errors = [];
+  for (const file of files) {
+    const name = path.relative(root, file).split(path.sep).join('/');
+    const tokens = codeTokens(await readFile(file, 'utf8'));
+    for (let i = 0; i < tokens.length; i++) {
+      if (!['window', 'globalThis'].includes(tokens[i])) continue;
+      const property = tokens[i + 1] === '.' ? tokens[i + 2]
+        : tokens[i + 1] === '[' && /^["']/.test(tokens[i + 2] || '') ? tokens[i + 2].slice(1, -1) : '';
+      if (!property?.startsWith('WorkHub')) continue;
+      const allowed = rules.hostGlobals?.[property];
+      if (!allowed) errors.push(`${name}: unregistered host contract ${property}`);
+      else if (!allowed.some(prefix => name === prefix || name.startsWith(prefix + '/'))) {
+        errors.push(`${name}: must not access host contract ${property}`);
+      }
+    }
+    for (const specifier of importSpecifiers(await readFile(file, 'utf8'))) {
+      if (specifier.startsWith('@/') || /(?:^|\/)frontend\//.test(specifier)) {
+        errors.push(`${name}: host adapters must use public runtime bridges (${specifier})`);
+      }
+    }
+  }
+  return {files:files.length, errors};
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const root = fileURLToPath(new URL('../frontend', import.meta.url));
   const rules = JSON.parse(await readFile(path.join(root, 'architecture.json'), 'utf8'));
   const result = await checkFrontendArchitecture(root, rules);
+  const hosts = await checkHostAdapters(fileURLToPath(new URL('../web', import.meta.url)), rules);
+  result.errors.push(...hosts.errors);
   if (result.errors.length) { console.error(result.errors.join('\n')); process.exitCode = 1; }
-  else console.log(`Frontend architecture checked: ${result.files} sources, ${Object.keys(rules.features).length} features.`);
+  else console.log(`Frontend architecture checked: ${result.files} frontend sources, ${hosts.files} host adapters, ${Object.keys(rules.features).length} features.`);
 }

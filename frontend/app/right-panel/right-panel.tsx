@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react"
+import { useMemo } from "react"
 import { Files, Folder, GitCompareArrows, PanelRightClose, X } from "lucide-react"
 import { createAPIClient } from "@/core/api-client"
 import { createRequestCache } from "@/core/request-cache"
@@ -64,32 +64,15 @@ function RightTabContent({
     [tab.path, tab.line, tab.version, tab.mode],
   )
 
-  const handleSelect = useCallback(
-    (path: string, mode: string) => onSelectFile(tab.id, path, mode),
-    [tab.id, onSelectFile],
-  )
+  const resourceKey = JSON.stringify([tab.id, tab.environment, tab.projectId, tab.sessionId, tab.bindingId, tab.cwd])
 
   return (
     <div className="right-panel-body">
       <RenderBoundary
-        key={JSON.stringify([
-          tab.id,
-          tab.environment,
-          tab.projectId,
-          tab.sessionId,
-          tab.bindingId,
-          tab.cwd,
-        ])}
+        key={resourceKey}
       >
         <FileBrowser
-          key={JSON.stringify([
-            tab.id,
-            tab.environment,
-            tab.projectId,
-            tab.sessionId,
-            tab.bindingId,
-            tab.cwd,
-          ])}
+          key={resourceKey}
           project={tab.projectId}
           session={tab.sessionId}
           binding={tab.bindingId}
@@ -100,7 +83,7 @@ function RightTabContent({
           idPrefix={`right-tab-${tab.id}`}
           initialMode={tab.mode || "all"}
           reference={reference}
-          onSelectFile={handleSelect}
+          onSelectFile={(path, mode) => onSelectFile(tab.id, path, mode)}
         />
       </RenderBoundary>
     </div>

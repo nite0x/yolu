@@ -121,7 +121,10 @@ export function FileBrowser({ project, session, binding, git = !!project, path, 
   const [branch, setBranch] = useState("")
   const selectedRef = useRef(selected)
   selectedRef.current = selected
-  const choose = (file: string) => { setSelected(file); onSelectFile?.(file, mode) }
+  // Selection is an event; changing a host callback must not reload the resource.
+  const onSelectRef = useRef(onSelectFile)
+  onSelectRef.current = onSelectFile
+  const choose = (file: string) => { setSelected(file); onSelectRef.current?.(file, mode) }
   const endpoint = `/api/projects/${encodeURIComponent(project || "")}`
   const filesEndpoint = session ? `/api/sessions/${encodeURIComponent(session)}/files` : `${endpoint}/files`
   useEffect(() => {
@@ -150,11 +153,11 @@ export function FileBrowser({ project, session, binding, git = !!project, path, 
       const choices = data.files.filter(file => mode === "index" ? !file.untracked && file.index !== " " && file.index !== "?" : file.untracked || file.working !== " ")
       const next = choices.some(file => file.path === selectedRef.current) ? selectedRef.current : choices[0]?.path || ""
       setSelected(next)
-      onSelectFile?.(next, mode)
+      onSelectRef.current?.(next, mode)
     }).catch(error => { if (active) setListingError(error instanceof Error ? error.message : String(error)) })
       .finally(() => { if (active) setListing(false) })
     return () => { active = false; abort.abort() }
-  }, [endpoint, bindingEndpoint, binding, query, environment, mode, refresh, request, onSelectFile])
+  }, [endpoint, bindingEndpoint, binding, query, environment, mode, refresh, request])
   // biome-ignore lint/correctness/useExhaustiveDependencies: The refresh counter explicitly reloads this resource without changing its API URL.
   useEffect(() => {
     setPreview(undefined)

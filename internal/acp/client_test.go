@@ -11,6 +11,27 @@ import (
 	"time"
 )
 
+type cancelAfterWrite struct{ cancel context.CancelFunc }
+
+func (w cancelAfterWrite) Write(p []byte) (int, error) {
+	w.cancel()
+	return len(p), nil
+}
+
+func (cancelAfterWrite) Close() error { return nil }
+
+func TestNotifyPreservesCompletedWriteOnPeerClose(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := &stdioClient{
+		ctx: ctx, cancel: cancel, in: cancelAfterWrite{cancel},
+		shutdown: make(chan struct{}), writeGate: make(chan struct{}, 1),
+	}
+	if err := c.Notify("close-output", nil); err != nil {
+		t.Fatalf("completed notification reported as failed after peer closure: %v", err)
+	}
+}
+
 func TestACPHelperProcess(t *testing.T) {
 	if os.Getenv("ACP_HELPER_PROCESS") != "1" {
 		return

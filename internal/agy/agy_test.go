@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"worktree-hub/internal/acp"
@@ -93,7 +94,13 @@ func TestACPFlagsForPermission(t *testing.T) {
 }
 
 func TestDiagnoseReportsAuthRequiredAsWarning(t *testing.T) {
-	t.Setenv("AGY_CLI_PATH", "/bin/sh")
+	// Diagnose only resolves the executable here; the ACP client is injected.
+	// The running test binary is executable on every supported OS.
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_CLI_PATH", binary)
 	report := Diagnose(context.Background(), func(context.Context, ...string) (acp.Client, acp.InitializeResult, error) {
 		return &stubACPClient{
 			events: make(chan acp.Message),

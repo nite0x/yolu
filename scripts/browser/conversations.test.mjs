@@ -540,7 +540,10 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   await expect(assistants).toBeVisible();
   await assistants.hover();
   await assistants.locator('[data-yolu-assistant]').click();
-  const creation = page.frameLocator('iframe.workspace-page[data-focused="true"]:visible');
+  // Global creation opens one standalone reader; split-focus styling is not a
+  // readiness signal for that reader. Keep the real focus and send assertions.
+  await expect(page.locator('iframe.workspace-page:visible')).toHaveCount(1);
+  const creation = page.frameLocator('iframe.workspace-page:visible');
   const composer = creation.getByPlaceholder('询问项目、分支或工作树状态…');
   await expect(composer).toBeFocused();
   await expect(creation.locator('#sessionBrowserNewDirectoryField')).toBeHidden();

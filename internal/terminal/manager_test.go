@@ -247,3 +247,28 @@ func TestArgumentsAreNotInterpolatedAndOutputIsReplayableAfterExit(t *testing.T)
 		t.Fatal(fmt.Sprintf("arguments leaked into metadata: %s", raw))
 	}
 }
+
+func TestCloseSharesShutdownBudgetAcrossSessionsAndCallers(t *testing.T) {
+	m := New()
+	// Model a PTY whose process was already signaled but has not reaped yet.
+	// No OS resources are allocated, and deferred closure releases failed runs.
+	for i := 0; i < 4; i++ {
+		s := &Session{done: make(chan struct{})}
+		s.stopOnce.Do(func() {})
+		m.sessions[fmt.Sprint(i)] = s
+		defer close(s.done)
+	}
+	done := make(chan struct{}, 2)
+	for range 2 {
+		go func() { m.Close(); done <- struct{}{} }()
+	}
+	deadline := time.NewTimer(4 * time.Second)
+	defer deadline.Stop()
+	for range 2 {
+		select {
+		case <-done:
+		case <-deadline.C:
+			t.Fatal("terminal shutdown budgets accumulated across sessions")
+		}
+	}
+}

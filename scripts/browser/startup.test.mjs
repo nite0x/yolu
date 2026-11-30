@@ -26,7 +26,7 @@ for (const entry of ['browser', 'desktop-chrome']) {
     try {
       await page.goto(app.url);
       const nav = page.frameLocator('iframe.workspace-navigation-frame');
-      const first = nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`);
+      const first = nav.locator(`[data-collection="project"] [data-conversation-session="${app.sessions[0].id}"]`);
       const reader = page.frameLocator('iframe.workspace-page:visible');
       await expect(first).toBeVisible();
       await expect(page.locator('#page-workspace')).toHaveCount(0);

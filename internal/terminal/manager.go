@@ -2,6 +2,7 @@
 package terminal
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -80,10 +81,11 @@ type ticket struct {
 	expires time.Time
 }
 type Manager struct {
-	mu       sync.Mutex
-	sessions map[string]*Session
-	tickets  map[string]ticket
-	closed   bool
+	mu        sync.Mutex
+	sessions  map[string]*Session
+	tickets   map[string]ticket
+	closed    bool
+	closeOnce sync.Once
 }
 
 func New() *Manager { return &Manager{sessions: map[string]*Session{}, tickets: map[string]ticket{}} }
@@ -307,10 +309,15 @@ func (s *Session) wait() {
 }
 func (s *Session) closePTY() { s.ptyCloseOnce.Do(func() { _ = s.pty.Close() }) }
 func (s *Session) Stop() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	s.stop(ctx)
+}
+func (s *Session) stop(ctx context.Context) {
 	s.stopOnce.Do(func() {
 		s.mu.Lock()
 		if s.info.State == "running" {
-			terminateTree(s.cmd.Process)
+			terminateTreeContext(ctx, s.cmd.Process)
 		}
 		s.processExited = true
 		s.signal()
@@ -368,23 +375,33 @@ func (m *Manager) Remove(id string) error {
 	return nil
 }
 func (m *Manager) Close() {
-	m.mu.Lock()
-	m.closed = true
-	all := []*Session{}
-	for _, s := range m.sessions {
-		all = append(all, s)
-	}
-	m.tickets = map[string]ticket{}
-	m.mu.Unlock()
-	for _, s := range all {
-		s.Stop()
-	}
-	for _, s := range all {
-		select {
-		case <-s.done:
-		case <-time.After(3 * time.Second):
+	m.closeOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		m.mu.Lock()
+		m.closed = true
+		all := make([]*Session, 0, len(m.sessions))
+		for _, s := range m.sessions {
+			all = append(all, s)
 		}
-	}
+		m.tickets = map[string]ticket{}
+		m.mu.Unlock()
+		// Start caps retained sessions at 32, so shutdown concurrency is bounded.
+		// Every process receives its stop signal under the same overall deadline.
+		var waiting sync.WaitGroup
+		for _, s := range all {
+			waiting.Add(1)
+			go func() {
+				defer waiting.Done()
+				s.stop(ctx)
+				select {
+				case <-s.done:
+				case <-ctx.Done():
+				}
+			}()
+		}
+		waiting.Wait()
+	})
 }
 
 func (m *Manager) Ticket(id string) (string, error) {

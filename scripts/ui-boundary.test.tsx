@@ -43,3 +43,47 @@ test("a render failure stays inside its pane and retry preserves the owner draft
     window.close()
   }
 })
+
+test("working details dismiss inside an inline conversation dialog while nested modals retain Escape", async () => {
+  const output = await build({
+    stdin: {
+      contents: `import {createRoot} from 'react-dom/client'; import {flushSync} from 'react-dom';
+        import {ConversationWorkingContext} from './frontend/shared/ui/conversation-surface';
+        window.root = createRoot(document.getElementById('pane'));
+        flushSync(() => window.root.render(<ConversationWorkingContext><span>Directory</span></ConversationWorkingContext>));`,
+      resolveDir: process.cwd(),
+      loader: "tsx",
+    },
+    bundle: true,
+    write: false,
+    format: "iife",
+    jsx: "automatic",
+    define: {"process.env.NODE_ENV": '"production"'},
+  })
+  const dom = new JSDOM(
+    '<dialog open><div id="pane"></div><dialog open id="nested"><button>Nested action</button></dialog></dialog>',
+    {runScripts: "outside-only", pretendToBeVisual: true},
+  )
+  const w = dom.window
+  try {
+    w.eval(output.outputFiles[0].text)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const details = w.document.querySelector("details")
+    const summary = details.querySelector("summary")
+    details.open = true
+    w.document
+      .querySelector("#nested button")
+      .dispatchEvent(new w.KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}))
+    assert.equal(details.open, true)
+    w.document.addEventListener("keydown", (event: KeyboardEvent) => event.preventDefault(), {
+      capture: true,
+      once: true,
+    })
+    summary.dispatchEvent(new w.KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}))
+    assert.equal(details.open, false)
+    assert.equal(w.document.activeElement, summary)
+  } finally {
+    w.root.unmount()
+    w.close()
+  }
+})

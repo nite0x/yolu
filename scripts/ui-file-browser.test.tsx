@@ -344,3 +344,37 @@ test("pane file views report automatic diff selection and preserve their mode wh
     h.close()
   }
 })
+
+test("diff listing settles when selection rerenders the host with a new callback", async () => {
+  const h = fixture()
+  let listings = 0
+  let selections = 0
+  const request: BrowserRequest = (async (url: string) => {
+    if (!new URL(url, "http://localhost").searchParams.has("file")) {
+      listings++
+      return changedFiles
+    }
+    return {text: "diff content", format: "text"}
+  }) as BrowserRequest
+  const render = () =>
+    h.mount({
+      project: "one",
+      path: "/repo",
+      environment: "local",
+      request,
+      initialMode: "working",
+      onSelectFile() {
+        selections++
+        if (selections < 8) queueMicrotask(render)
+      },
+    })
+  try {
+    render()
+    await until(() => selections > 0)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(listings, 1, "host callbacks must not reload the diff list")
+    assert.equal(selections, 1)
+  } finally {
+    h.close()
+  }
+})

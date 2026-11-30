@@ -29,7 +29,7 @@ func TestCodexMemoryActivatesBeforeFirstTurnAndRevokesAfterIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Memory = memory.New(binary, a.Execution.DataDir, a.Execution.Store.SessionBindings)
+	a.Memory = memory.New(binary, a.Execution.DataDir, a.Execution.Store.SessionBindingsContext)
 	a.AssistantMCP = []string{binary, "--mcp", "--data", a.Execution.DataDir}
 	var token string
 	checks := make(chan error, 2)
