@@ -274,13 +274,15 @@ func (c *stdioClient) writeContext(ctx context.Context, payload any) error {
 	})
 	defer stop()
 	_, err = c.in.Write(append(raw, '\n'))
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	if err != nil {
 		c.cancel()
 		c.requestClose()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
+	// A peer may close stdout after consuming this frame, canceling the
+	// transport before Write returns. Preserve a completed write's success.
 	return err
 }
 
