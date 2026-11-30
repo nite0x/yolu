@@ -131,6 +131,7 @@ $('#openLinear').addEventListener('click', async event => {
 });
 
 function navigate(route) {
+  if (window.WorkHubPage?.openResource?.({route,environment:activeEnvironment})) return;
   if (location.hash === '#' + route) { readRoute(); render(); return; }
   const previous = location.href, url = new URL(previous);
   url.hash = route;

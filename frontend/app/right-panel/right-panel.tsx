@@ -1,12 +1,14 @@
 import { useMemo } from "react"
-import { Files, Folder, GitCompareArrows, PanelRightClose, X } from "lucide-react"
+import { Files, Folder, GitCompareArrows, PanelRightClose, X, Pin, List, Maximize2, Minimize2, Columns2, FolderGit2, Ticket, GitBranch } from "lucide-react"
 import { createAPIClient } from "@/core/api-client"
 import { createRequestCache } from "@/core/request-cache"
 import { FileBrowser } from "@/features/files/ui/browser"
 import { uiText } from "@/shared/i18n"
 import { RenderBoundary } from "@/shared/ui/feedback/render-boundary"
 import { FileTypeIcon } from "@/shared/ui/file-type-icon"
-import type { RightPanelState, RightPanelTab } from "./types"
+import {resourceRegistry} from "./registry"
+import {ResourcePage, type ResourcePageProps} from "./resource-page"
+import type {ResourceDisplayMode, RightPanelState, RightPanelTab } from "./types"
 
 const reads = createRequestCache((path, options) => fetch(path, options))
 
@@ -16,7 +18,7 @@ function leafDir(cwd: string): string {
 }
 
 function disambiguationHint(tab: RightPanelTab): string {
-  const dir = leafDir(tab.cwd)
+  const dir = leafDir(tab.cwd) || tab.projectId || ""
   if (tab.environment && tab.environment !== "local") {
     return `${tab.environment}/${dir}`
   }
@@ -31,6 +33,14 @@ export interface RightPanelProps {
   onCloseAllTabs: () => void
   onSelectFile: (tabId: string, path: string, mode: string) => void
   onCollapse: () => void
+  onCloseOtherTabs: (tabId: string) => void
+  onTogglePinned: (tabId: string) => void
+  onDisplayMode: (mode: ResourceDisplayMode) => void
+  onShortcut: ResourcePageProps["onShortcut"]
+  onGlobalSearch: ResourcePageProps["onGlobalSearch"]
+  onPageOpen: ResourcePageProps["onPageOpen"]
+  onPageState: ResourcePageProps["onPageState"]
+  onFullPage: (tab: RightPanelTab) => void
 }
 
 function RightTabContent({
@@ -98,8 +108,8 @@ export function RightPanel({
   onCloseAllTabs,
   onSelectFile,
   onCollapse,
+  onCloseOtherTabs, onTogglePinned, onDisplayMode, onPageOpen, onPageState, onFullPage, onShortcut, onGlobalSearch,
 }: RightPanelProps) {
-  if (!state.open) return null
 
   const titleCounts = new Map<string, number>()
   for (const tab of state.tabs) {
@@ -112,14 +122,14 @@ export function RightPanel({
   return (
     <aside
       className="workspace-right-panel-inner shadcn-scope"
-      aria-label={uiText("文件与预览标签页")}
+      aria-label={uiText("资源工作区")}
       data-overlay={overlay || undefined}
     >
       <header className="right-panel-header">
         <div
           className="right-panel-tabs"
           role="tablist"
-          aria-label={uiText("已打开的文件标签")}
+          aria-label={uiText("已打开的资源标签")}
         >
           {state.tabs.map(tab => {
             const active = activeTab?.id === tab.id
@@ -127,7 +137,7 @@ export function RightPanel({
             const suffix = duplicate ? disambiguationHint(tab) : ""
             const tooltip = [
               tab.title,
-              tab.path || tab.cwd,
+              tab.path || tab.cwd || tab.projectId,
               tab.path ? tab.cwd : "",
               tab.environment !== "local" ? tab.environment : "",
               tab.mode === "working"
@@ -145,12 +155,24 @@ export function RightPanel({
                 className="right-panel-tab"
                 data-active={active || undefined}
                 data-tab-id={tab.id}
+                data-resource-kind={tab.kind}
               >
                 <button
                   type="button"
                   role="tab"
                   className="right-panel-tab-trigger"
                   aria-selected={active}
+                  id={`resource-tab-${tab.id}`}
+                  aria-controls={`resource-view-${tab.id}`}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={event => {
+                    const index = state.tabs.findIndex(item => item.id === tab.id)
+                    const next = event.key === "Home" ? 0 : event.key === "End" ? state.tabs.length - 1 : event.key === "ArrowRight" ? (index + 1) % state.tabs.length : event.key === "ArrowLeft" ? (index + state.tabs.length - 1) % state.tabs.length : -1
+                    if (next < 0) return
+                    event.preventDefault()
+                    onActivateTab(state.tabs[next].id)
+                    document.getElementById(`resource-tab-${state.tabs[next].id}`)?.focus()
+                  }}
                   title={tooltip}
                   onMouseDown={event => {
                     if (event.button === 1) {
@@ -161,7 +183,7 @@ export function RightPanel({
                   onClick={() => onActivateTab(tab.id)}
                 >
                   <span className="right-panel-tab-icon" aria-hidden="true">
-                    {tab.path ? (
+                    {tab.kind === "issue-list" ? <Ticket /> : tab.kind === "project" || tab.kind === "project-list" ? <FolderGit2 /> : tab.kind === "worktree" || tab.kind === "project-git" ? <GitBranch /> : tab.path ? (
                       <FileTypeIcon path={tab.path} />
                     ) : tab.mode === "working" || tab.mode === "index" ? (
                       <GitCompareArrows />
@@ -169,6 +191,7 @@ export function RightPanel({
                       <Folder />
                     )}
                   </span>
+                  {tab.pinned && <Pin size={12} aria-label={uiText("已固定")} />}
                   <span className="right-panel-tab-title">{tab.title}</span>
                   {suffix && <span className="right-panel-tab-context">{suffix}</span>}
                   {(tab.mode === "working" || tab.mode === "index") && tab.path && (
@@ -198,6 +221,25 @@ export function RightPanel({
           )}
         </div>
         <div className="right-panel-controls">
+          <details className="resource-tab-menu" onKeyDown={event => {
+            if (event.key !== "Escape") return
+            event.preventDefault()
+            event.currentTarget.open = false
+            event.currentTarget.querySelector("summary")?.focus()
+          }}>
+            <summary className="right-panel-icon-button" aria-label={uiText("标签页与最近访问")} title={uiText("标签页与最近访问")}><List aria-hidden="true" /></summary>
+            <div className="resource-tab-menu-body">
+              {activeTab && <>
+                <button type="button" onClick={() => onTogglePinned(activeTab.id)}>{activeTab.pinned ? uiText("取消固定标签页") : uiText("固定标签页")}</button>
+                <button type="button" onClick={() => onCloseOtherTabs(activeTab.id)}>{uiText("关闭其他标签页")}</button>
+                {resourceRegistry[activeTab.kind].view === "page" && <button type="button" onClick={() => onFullPage(activeTab)}>{uiText("在主页面打开")}</button>}
+                <hr />
+              </>}
+              {[...state.tabs].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastAccessedAt || 0) - (a.lastAccessedAt || 0)).map(tab => <button key={tab.id} type="button" title={`${tab.title} · ${tab.environment} · ${tab.cwd}`} aria-current={tab.id === activeTab?.id ? "true" : undefined} onClick={event => {event.currentTarget.closest("details")?.removeAttribute("open"); onActivateTab(tab.id)}}>{tab.pinned && <Pin size={12} aria-hidden="true" />}{tab.title}</button>)}
+            </div>
+          </details>
+          <button type="button" className="right-panel-icon-button" aria-label={uiText("扩展资源工作区")} title={uiText("扩展资源工作区")} aria-pressed={state.displayMode === "expanded"} onClick={() => onDisplayMode(state.displayMode === "expanded" ? "side" : "expanded")}><Columns2 aria-hidden="true" /></button>
+          <button type="button" className="right-panel-icon-button" aria-label={state.displayMode === "focus" ? uiText("退出专注模式") : uiText("专注资源工作区")} title={state.displayMode === "focus" ? uiText("退出专注模式") : uiText("专注资源工作区")} aria-pressed={state.displayMode === "focus"} onClick={() => onDisplayMode(state.displayMode === "focus" ? state.focusReturnMode || "side" : "focus")}>{state.displayMode === "focus" ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</button>
           {state.tabs.length > 1 && (
             <button
               type="button"
@@ -220,9 +262,14 @@ export function RightPanel({
           </button>
         </div>
       </header>
-      {activeTab ? (
-        <RightTabContent tab={activeTab} onSelectFile={onSelectFile} />
-      ) : (
+      {state.tabs.map(tab => <section key={tab.id} className="resource-view" id={`resource-view-${tab.id}`} role="tabpanel" aria-labelledby={`resource-tab-${tab.id}`} hidden={tab.id !== activeTab?.id}>
+        <RenderBoundary>
+          {resourceRegistry[tab.kind].view === "files"
+            ? <RightTabContent tab={tab} onSelectFile={onSelectFile} />
+            : <ResourcePage tab={tab} active={state.open && tab.id === activeTab?.id} onPageOpen={onPageOpen} onPageState={onPageState} onShortcut={onShortcut} onGlobalSearch={onGlobalSearch} />}
+        </RenderBoundary>
+      </section>)}
+      {!activeTab && (
         <div className="right-panel-empty" role="status">
           <Files aria-hidden="true" />
           <strong>{uiText("暂无打开的标签页")}</strong>

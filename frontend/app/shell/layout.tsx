@@ -19,6 +19,7 @@ import {createPaneLayoutPersistence} from "@/app/pane-layout/persistence/seriali
 import {createPaneLayoutStore} from "@/app/pane-layout/state/layout-store"
 import {computeLayoutView, getPaneCapabilities} from "@/app/pane-layout/state/selectors"
 import {RightPanel, type RightPanelProps} from "@/app/right-panel/right-panel"
+import {resourceFromSnapshot, resourceSnapshot as rightResourceSnapshot} from "@/app/right-panel/registry"
 import {createInitialRightPanelState, createRightPanelStore} from "@/app/right-panel/store"
 import {DEFAULT_RIGHT_PANEL_WIDTH, MAX_RIGHT_PANEL_WIDTH, MIN_RIGHT_PANEL_WIDTH} from "@/app/right-panel/types"
 
@@ -118,7 +119,7 @@ function WindowChrome(props: WindowChromeProps) {
       <CodexUsage portal={document.body} placement="header" />
       {props.toggleRightPanel && <Tooltip>
         <TooltipTrigger asChild><button type="button" className="window-utility-button window-right-panel-toggle"
-          aria-label={props.rightPanelOpen ? uiText("收起右侧文件面板") : uiText("展开右侧文件面板")}
+          aria-label={props.rightPanelOpen ? uiText("收起资源工作区") : uiText("展开资源工作区")}
           aria-pressed={!!props.rightPanelOpen}
           data-open={props.rightPanelOpen || undefined}
           onClick={props.toggleRightPanel}>
@@ -126,7 +127,7 @@ function WindowChrome(props: WindowChromeProps) {
           {(props.rightPanelTabCount ?? 0) > 0 && <span className="window-right-panel-count">{props.rightPanelTabCount}</span>}
         </button></TooltipTrigger>
         <TooltipContent side="bottom" className="window-header-tooltip">
-          {props.rightPanelOpen ? uiText("收起右侧文件面板") : uiText("展开右侧文件面板")}
+          {props.rightPanelOpen ? uiText("收起资源工作区") : uiText("展开资源工作区")}
         </TooltipContent>
       </Tooltip>}
       {appMenu && <button type="button" className="window-utility-button window-app-menu" aria-label={uiText("应用菜单")} title={uiText("应用菜单")} aria-haspopup="menu"
@@ -181,6 +182,8 @@ export const paneLayout = {
 }
 
 export const rightPanel = {
+  fromSnapshot: resourceFromSnapshot,
+  snapshot: rightResourceSnapshot,
   defaultWidth: DEFAULT_RIGHT_PANEL_WIDTH,
   minWidth: MIN_RIGHT_PANEL_WIDTH,
   maxWidth: MAX_RIGHT_PANEL_WIDTH,

@@ -2194,5 +2194,21 @@
   "搜索项目、对话、目录、分支和文件": "Search projects, conversations, directories, branches and files",
   "搜索名称、路径或消息…": "Search names, paths or messages…",
   "结果较多，请缩小搜索范围": "More results are available. Narrow your search.",
-  "正在搜索目录、分支和文件…": "Searching directories, branches and files…"
+  "正在搜索目录、分支和文件…": "Searching directories, branches and files…",
+  "资源工作区": "Resource workspace",
+  "已打开的资源标签": "Open resources",
+  "标签页与最近访问": "Tabs and recent resources",
+  "固定标签页": "Pin tab",
+  "取消固定标签页": "Unpin tab",
+  "关闭其他标签页": "Close other tabs",
+  "在主页面打开": "Open in main page",
+  "扩展资源工作区": "Expand resource workspace",
+  "退出专注模式": "Exit focus mode",
+  "专注资源工作区": "Focus resource workspace",
+  "正在加载资源…": "Loading resource…",
+  "资源加载失败，请重试或关闭此标签页。": "Unable to load this resource. Retry or close this tab.",
+  "收起资源工作区": "Collapse resource workspace",
+  "展开资源工作区": "Open resource workspace",
+  "已达到标签页上限，请先关闭不需要的标签页。": "Tab limit reached. Close an unused tab first.",
+  "此工作目录已不存在或不再属于该项目。": "This working directory is missing or no longer belongs to this project."
 }

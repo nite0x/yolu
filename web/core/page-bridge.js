@@ -8,6 +8,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   if (!window.parent || window.parent === window) return;
   const host = window.parent;
   let active = false, restoring = true, timer, disposed = false, parallelPane = false, navigationOnly = new URLSearchParams(location.search).has('app-navigation');
+  const resourceOnly = new URLSearchParams(location.search).has('app-resource');
+  if (resourceOnly) document.documentElement.setAttribute('data-workspace-resource', '');
   let restoreRevision = 0;
   let creationHint = {};
   let parallelSessions = [], parallelFull = false, parallelSelected = '', groupSignature = '', canSplit = false, canCloseSingle = false;
@@ -64,6 +66,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const sessionContext = session ? window.WorkHubUI.conversationContext(session.cwd, conversationOverview(sessionEnvironment), session.primary_project_id) : null;
     return {
       route, environment: activeEnvironment, title, kind: state.view, draftTitle,
+      resourceView: resourceOnly && state.loaded && state.view === 'projects' ? captureProjectResourceView() : undefined,
       terminal:view?.creating ? view.target ? {...creationHint,projectID:view.target.project_id,cwd:view.target.cwd} : creationHint : undefined,
       context: view ? (sessionContext?.project || conversationScopeName(view.scope)) + ' · ' + environmentName(sessionEnvironment) : '',
       status:session?.chat_status || '',
@@ -72,7 +75,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     };
   }
   function publish() {
-    if (!restoring && !disposed && !navigationOnly) post('workhub:page-state', {snapshot:snapshot()});
+    if (!restoring && !disposed && !navigationOnly && (!resourceOnly || state.view !== 'projects' || state.loaded)) post('workhub:page-state', {snapshot:snapshot()});
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(publish, 100); }
   function pane(split, shared = split) {
@@ -120,6 +123,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     try {
       await selectEnvironment(saved.environment || 'local', saved.route || '/sessions', 'replace', {refreshState:false});
       if (disposed || revision !== restoreRevision) return;
+      if (resourceOnly && state.view === 'projects' && saved.resourceView) restoreProjectResourceView(saved.resourceView);
       if (state.view === 'sessions') {
         creationHint = {...saved.terminal};
         const savedView = saved.conversation?.scope && ["all","project","directory"].includes(saved.conversation.scope.kind) ? saved.conversation : {scope:{kind:'all'},pane:'list'};
@@ -198,6 +202,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const link = target.closest('a[href^="#/"]:not([data-chat-project-link])');
     if (link) return {route:link.getAttribute('href').slice(1),environment:activeEnvironment};
     return null;
+  }
+  function openResource(saved) {
+    if (!resourceOnly || restoring || disposed) return false;
+    post('workhub:page-open', {snapshot:saved});
+    return true;
   }
   const open = saved => post('workhub:page-open', {snapshot:saved});
   let suppressNextNavClick = false;
@@ -293,6 +302,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       post('workhub:global-search');
       return;
     }
+    const fileButton = resourceOnly && event.target.closest('[data-action="changes-open"]');
+    if (fileButton && !fileButton.disabled && event.button === 0) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      open({route:'/files', environment:activeEnvironment, file:{projectId:fileButton.dataset.id, cwd:fileButton.dataset.path, mode:fileButton.dataset.mode || 'working'}});
+      return;
+    }
     const terminalButton = event.target.closest('[data-conversation-terminal]');
     if (terminalButton && !terminalButton.disabled && event.button === 0 && !(event.metaKey || event.ctrlKey)) {
       const saved = destination(event.target);
@@ -325,7 +340,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
     if (!navigationOnly && !parallelPane && !document.documentElement.hasAttribute('data-workspace-conversation') && event.button === 0 && !(event.metaKey || event.ctrlKey)) {
       const saved = destination(event.target);
-      if (saved && (event.target.closest('[data-view]') || saved.route === '/sessions')) {
+      if (saved && (resourceOnly || event.target.closest('[data-view]') || saved.route === '/sessions')) {
         // The host switches complete views after their readers and navigation
         // are ready. Do not paint a temporary conversation layout here first.
         event.preventDefault(); event.stopImmediatePropagation(); open(saved); return;
@@ -349,6 +364,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   document.addEventListener('click', schedule);
   document.addEventListener('input', schedule);
   document.addEventListener('change', schedule);
+  if (resourceOnly) document.addEventListener('scroll', schedule, true);
   // Top-layer elements stay inside their iframe. Expand the shared navigation
   // while its dialog extends into the conversation panes.
   let navigationModal = false;
@@ -544,7 +560,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       detail: [item.context?.project, item.context?.branch].filter(Boolean).join(' · ') || item.cwd || '',
     }));
   }
-  window.WorkHubPage = {snapshot,canClose,dispose,environmentName,refresh:refreshFromHeader,createConversation,recentConversations,get canCreateConversation() {return !sessionReadOnly;},get restoring() {return restoring;},get active() {return active;},get canSplit() {return canSplit;},get navigationOnly() {return navigationOnly;},get parallelSessions() {return parallelSessions;},get parallelFull() {return parallelFull;},get parallelSelected() {return parallelSelected;}};
+  window.WorkHubPage = {openResource,snapshot,canClose,dispose,environmentName,refresh:refreshFromHeader,createConversation,recentConversations,get canCreateConversation() {return !sessionReadOnly;},get restoring() {return restoring;},get active() {return active;},get canSplit() {return canSplit;},get navigationOnly() {return navigationOnly;},get parallelSessions() {return parallelSessions;},get parallelFull() {return parallelFull;},get parallelSelected() {return parallelSelected;}};
   visibility(false);
   window.addEventListener('workhub:app-ready', () => post('workhub:page-ready'), {once:true});
 })();

@@ -86,6 +86,7 @@ export function ProjectDetail({project, tool, view}: {project: Project; tool: Pr
     </header>
     <div className="project-detail-workspace" id="projectDetailWorkspace">
     <div className="project-detail-body">
+      {directory && project.status_updated_at && !project.refreshing && !items.some(item => conversationPathKey(item.tree.path) === directory) && <Feedback tone="error">{uiText("此工作目录已不存在或不再属于该项目。")}</Feedback>}
       <div className="project-detail-overview">
         {items.length !== 1 ? <DirectoryPath path={project.path} project /> : null}
         {!project.error ? <ul className="project-detail-summary" aria-label={uiText("项目摘要")}>

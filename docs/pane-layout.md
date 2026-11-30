@@ -1,6 +1,6 @@
 # Flexible Pane Layout
 
-Yolu organizes parallel conversation panes with a recursive binary layout tree in the application shell (`frontend/app/pane-layout/`), paired with an independent right-hand multi-tab file panel (`frontend/app/right-panel/`). Layout geometry, implicit conversation groups, focus, maximization, drag-and-drop, and persistence are decoupled from the Agent runtime.
+Yolu organizes parallel conversation panes with a recursive binary layout tree in the application shell (`frontend/app/pane-layout/`), paired with an independent right-hand Resource Workspace (`frontend/app/right-panel/`). Layout geometry, implicit conversation groups, focus, maximization, drag-and-drop, and persistence are decoupled from the Agent runtime.
 
 ## Architecture
 
@@ -24,7 +24,9 @@ File previews, directory browsing and Git diff views live in the shared right-ha
 - Each tab retains its own environment, directory, binding, file path, and diff mode independently. Switching conversations, switching multi-pane groups, or creating a new conversation does not change or close open right-panel tabs.
 - Duplicate tab titles across projects or worktrees are disambiguated automatically with their directory/environment context.
 - A header utility toggle shows or hides the right panel without discarding open tabs. The panel resizes horizontally via `setupSplitResize` (double-click resets to default width) and automatically overlays on narrow viewports so conversation panes stay readable.
-- Normal project navigation continues to open the full project page.
+- Project/Issue navigation opens resource tabs without replacing conversations. Project links reuse stable project tabs; directory links open worktree tabs. Direct URLs and the tab menu's **Open in main page** retain the full-page entry point.
+- Pin/unpin, close other tabs, recent access and the overflow menu share one store. Closing other tabs preserves pins; opening at the 24-tab limit reports the limit without evicting a view.
+- Side, expanded and focus modes reuse the existing host geometry. Focus hides conversation surfaces without unmounting them and restores the previous mode on exit. Retained page views preserve filters and reading state; durable project view choices are stored separately from business data.
 
 ## Constraints and Responsive Behavior
 
@@ -68,7 +70,7 @@ Shortcuts are handled centrally in `frontend/app/pane-layout/interactions/shortc
 
 ## Persistence and Migration
 
-- Durable layout state (active layout, implicit multi-pane `groups`, `activeGroupId`, independent `rightPanel` tabs/width/open state, and conversation metadata) is persisted per layout context (`default`) via `PUT /api/settings/pane-layout` in SQLite (`internal/app/pane_layout.go`), bootstrapped synchronously in `web/app.html` (`<meta name="pane-layout">`), and cached in `localStorage` (`workhub:pane-layout:v1:<context>`).
+- Durable layout state (active layout, implicit multi-pane `groups`, `activeGroupId`, independent `rightPanel` resource references/view choices/pins/recent access/width/display mode/open state, and conversation metadata) is persisted per layout context (`default`) via `PUT /api/settings/pane-layout` in SQLite (`internal/app/pane_layout.go`), bootstrapped synchronously in `web/app.html` (`<meta name="pane-layout">`), and cached in `localStorage` (`workhub:pane-layout:v1:<context>`).
 - Splitter drags never write on every pointer move; writes are debounced and flushed on drag completion and `pagehide`.
 - Legacy three-column state (`pages`/`sessions`, `widths`, `focused`) is migrated automatically to a horizontal binary tree.
 - Legacy saved `file` panes in historical split layouts are automatically migrated into independent right-panel tabs while stripping non-conversation panes from the conversation split tree.

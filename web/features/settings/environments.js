@@ -39,6 +39,7 @@ async function loadEnvironments() {
 async function selectEnvironment(id, route = '/sessions', updateHistory = true, { refreshState = true } = {}) {
   if (state.busy || blockingMutationDialog()) { $('#environmentSelect').value = activeEnvironment; $('#projectEnvironment').value = activeEnvironment; toast(uiText("请等待当前操作完成后切换环境")); return; }
   route = route.replace(/^#/, '');
+  if (window.WorkHubPage?.openResource?.({route,environment:id})) return;
   const changed = activeEnvironment !== id;
   if (changed && typeof suspendConversations === 'function') suspendConversations();
   if (changed) closeSessionHistory(false);

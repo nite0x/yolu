@@ -195,3 +195,8 @@ html[data-workhub-desktop] .workspace-right-panel-resize { top: var(--workspace-
 .workspace-layout-save-status button {
   color: var(--yolu-primary);
 }
+
+/* Focus changes visibility, never the mounted conversation readers or drafts. */
+body[data-resource-focus] .workspace-right-panel { left: 0; width: 100%; max-width: none; z-index: 18; }
+body[data-resource-focus] :is(.workspace-pages, .workspace-shared-navigation, .workspace-shared-list-resize) { visibility: hidden; }
+body[data-split-resizing] .resource-page-frame { pointer-events: none; }

@@ -92,6 +92,14 @@ function renderProjects() {
   const text = projectDetailOpen ? '' : $('#search').value.trim().toLowerCase();
   const projects = state.projects.filter(p => `${p.name} ${p.path}`.toLowerCase().includes(text));
   const view = projectDetailView(state.selectedProject);
+  if (view.restoredExpanded && state.loaded) {
+    const project = state.projects.find(project => project.id === state.selectedProject);
+    for (const tree of project?.worktrees || []) {
+      const key = window.WorkHubUI.conversationPathKey(tree.path);
+      view.cards.set(key, {expanded:view.restoredExpanded.includes(key)});
+    }
+    delete view.restoredExpanded;
+  }
   return window.WorkHubUI.projects(projects, state.selectedProject, preferredProjectOpenTool(), projectFilter, projectDetailOpen, {
     ...view, directory:window.WorkHubUI.conversationPathKey(resourceLocation.directory), readOnly:sessionReadOnly,
   }, !!text, status);
@@ -150,6 +158,11 @@ function renderProjectPage(markup) {
   if (!$('#projectEnvironmentSlot').contains($('#projectEnvironmentWrap'))) $('#projectEnvironmentSlot').append($('#projectEnvironmentWrap'));
   $('#projectListFilterSlot').replaceChildren(next.querySelector('.project-filters'));
   syncProjectFiles();
+  if (resourceScrollRestore !== null && state.loaded) {
+    const scroller = projectDetailOpen ? $('#projectDetail') : document.querySelector('.project-list-scroll');
+    if (scroller) scroller.scrollTop = resourceScrollRestore;
+    resourceScrollRestore = null;
+  }
 }
 
 let projectFilesIdentity = '';
@@ -583,4 +596,28 @@ for (const id of ['gitDialog','worktreeDialog']) {
     const current = location.hash.slice(1).split('?')[0].match(/^\/projects\/([\w-]+)\/(git|worktrees)$/);
     if (current && !$(current[2] === 'git' ? '#gitDialog' : '#worktreeDialog').open) navigate(projectResourceRoute(current[1]));
   });
+}
+
+
+// Only durable UI choices are copied into resource-tab metadata.
+function captureProjectResourceView() {
+  const detail = projectDetailView(state.selectedProject);
+  const scroller = projectDetailOpen ? $('#projectDetail') : document.querySelector('.project-list-scroll');
+  return {search:$('#search').value, filter:projectDetailOpen ? detail.filter : projectFilter,
+    sort:detail.sort, expanded:[...detail.cards].filter(([, card]) => card.expanded).map(([path]) => path), scrollTop:scroller?.scrollTop || 0};
+}
+let resourceScrollRestore = null;
+function restoreProjectResourceView(saved) {
+  $('#search').value = typeof saved.search === 'string' ? saved.search.slice(0, 2000) : '';
+  const detail = projectDetailView(state.selectedProject);
+  if (projectDetailOpen) {
+    if (['all','dirty','active','clean','issues'].includes(saved.filter)) detail.filter = saved.filter;
+    if (['recent','name','changes'].includes(saved.sort)) detail.sort = saved.sort;
+    if (Array.isArray(saved.expanded)) {
+      detail.restoredExpanded = saved.expanded.filter(path => typeof path === 'string');
+      for (const path of detail.restoredExpanded) detail.cards.set(path, {expanded:true});
+    }
+  } else if (['all','dirty','error'].includes(saved.filter)) projectFilter = saved.filter;
+  resourceScrollRestore = typeof saved.scrollTop === 'number' ? saved.scrollTop : 0;
+  render();
 }

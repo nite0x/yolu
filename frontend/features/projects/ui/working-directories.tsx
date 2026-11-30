@@ -117,7 +117,7 @@ export function WorkingDirectoryCard({project, tree, name, primary, tool, state,
         <div className="directory-card-main">
           <div className="directory-identity-main">
             <Folder aria-hidden="true" />
-            <h4 title={name}>{name}</h4>
+            <h4 title={name}><a href={`#/projects/${encodeURIComponent(project)}?${new URLSearchParams({directory:path})}`} data-action="jump-project">{name}</a></h4>
             {primary ? <StatusBadge tone="accent">{uiText("主仓库")}</StatusBadge> : null}
             <Branch><GitBranch aria-hidden="true" /><span title={branch}>{branch}</span></Branch>
             {usable ? <><DirectoryLocalStatus tree={tree} project={project} name={name} /><GitSyncStatus tree={tree} compact /></> : <TreeStatus tree={tree} compact />}

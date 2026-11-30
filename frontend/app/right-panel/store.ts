@@ -1,3 +1,5 @@
+import {sanitizeResourceViewState, type ResourceViewState} from "@/core/page-protocol"
+import {isResourceKind, normalizeResourcePath, resourceRegistry, validResourceRoute} from "./registry"
 import { defaultIdGenerator, type IdGenerator } from "@/app/pane-layout/model/operations"
 import {
   DEFAULT_RIGHT_PANEL_WIDTH,
@@ -6,6 +8,7 @@ import {
   MIN_RIGHT_PANEL_WIDTH,
   type PersistedRightPanelState,
   type RightPanelFileMode,
+  type ResourceDisplayMode,
   type RightPanelState,
   type RightPanelTab,
   type RightPanelTabInput,
@@ -15,11 +18,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-function normalizePath(value: string): string {
-  const normalized = value.replace(/\\/g, "/").trim()
-  if (normalized === "/") return "/"
-  return normalized.replace(/\/+$/, "")
-}
+const normalizePath = normalizeResourcePath
 
 export function clampRightPanelWidth(width: number): number {
   if (!Number.isFinite(width)) return DEFAULT_RIGHT_PANEL_WIDTH
@@ -45,20 +44,7 @@ export function deriveRightTabTitle(input: Pick<RightPanelTabInput, "title" | "p
 export function rightTabIdentity(
   tab: Pick<RightPanelTab, "kind" | "environment" | "cwd" | "path" | "projectId" | "sessionId" | "bindingId" | "mode">,
 ): string {
-  const env = tab.environment || "local"
-  const cwd = normalizePath(tab.cwd)
-  const filePath = tab.path ? normalizePath(tab.path) : ""
-  const mode = tab.mode || "all"
-  return JSON.stringify([
-    tab.kind,
-    env,
-    cwd,
-    tab.sessionId || "",
-    tab.projectId || "",
-    tab.bindingId || "",
-    filePath,
-    filePath ? mode : mode === "all" ? "all" : "changes",
-  ])
+  return JSON.stringify([tab.kind, tab.environment || "local", ...resourceRegistry[tab.kind].identity(tab)])
 }
 
 export function createInitialRightPanelState(): RightPanelState {
@@ -81,11 +67,11 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
   for (const item of rawTabs) {
     if (tabs.length >= MAX_RIGHT_PANEL_TABS) break
     if (!isRecord(item)) continue
-    if (item.kind !== "file") continue
-    if (typeof item.cwd !== "string" || !item.cwd.trim()) continue
+    if (!isResourceKind(item.kind)) continue
+    if (typeof item.cwd !== "string") continue
     const projectId = typeof item.projectId === "string" && item.projectId.trim() ? item.projectId : undefined
     const sessionId = typeof item.sessionId === "string" && item.sessionId.trim() ? item.sessionId : undefined
-    if (!projectId && !sessionId) continue
+    if (!resourceRegistry[item.kind].valid({kind: item.kind, cwd: item.cwd, projectId, sessionId})) continue
     const mode: RightPanelFileMode =
       item.mode === "working" || item.mode === "index" ? item.mode : "all"
     const path = typeof item.path === "string" && item.path.trim() ? item.path : undefined
@@ -99,10 +85,10 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
       id: typeof item.id === "string" && item.id.trim() && !seenIds.has(item.id)
         ? item.id
         : defaultIdGenerator(),
-      kind: "file",
+      kind: item.kind,
       environment,
       title: deriveRightTabTitle({
-        title: typeof item.title === "string" ? item.title : undefined,
+        title: typeof item.title === "string" ? item.title : item.kind !== "file" ? resourceRegistry[item.kind].title() : undefined,
         path,
         cwd: item.cwd,
         mode,
@@ -115,8 +101,12 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
       ...(line ? { line } : {}),
       ...(typeof item.git === "boolean" ? { git: item.git } : {}),
       mode,
+      ...(item.viewState ? {viewState: sanitizeResourceViewState(item.viewState)} : {}),
+      pinned: item.pinned === true,
+      lastAccessedAt: typeof item.lastAccessedAt === "number" && Number.isFinite(item.lastAccessedAt) && item.lastAccessedAt >= 0 ? item.lastAccessedAt : 0,
       version: 1,
     }
+    tab.route = validResourceRoute(tab, item.route)
     const key = rightTabIdentity(tab)
     if (seenKeys.has(key)) continue
     seenIds.add(tab.id)
@@ -132,6 +122,9 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
   return {
     open: Boolean(raw.open) && tabs.length > 0,
     width,
+    focusReturnMode: raw.focusReturnMode === "expanded" ? "expanded" : "side",
+    displayMode: raw.displayMode === "expanded" || raw.displayMode === "focus" ? raw.displayMode : "side",
+    widthCustomized: raw.widthCustomized === true || (raw.widthCustomized === undefined && width !== DEFAULT_RIGHT_PANEL_WIDTH),
     activeTabId,
     tabs,
   }
@@ -144,6 +137,9 @@ export function serializeRightPanelState(state: RightPanelState): PersistedRight
   return {
     open: state.open && state.tabs.length > 0,
     width: clampRightPanelWidth(state.width),
+    focusReturnMode: state.focusReturnMode || "side",
+    displayMode: state.displayMode || "side",
+    widthCustomized: !!state.widthCustomized,
     activeTabId: state.activeTabId && state.tabs.some(t => t.id === state.activeTabId)
       ? state.activeTabId
       : state.tabs[0]?.id ?? null,
@@ -161,6 +157,9 @@ export interface RightPanelStore {
   closeTab: (tabId: string) => void
   closeOtherTabs: (tabId: string) => void
   closeAllTabs: () => void
+  setViewState: (tabId: string, viewState: ResourceViewState) => void
+  togglePinned: (tabId: string) => void
+  setDisplayMode: (mode: ResourceDisplayMode) => void
   setOpen: (open: boolean) => void
   toggleOpen: () => void
   setWidth: (width: number) => void
@@ -191,8 +190,8 @@ export function createRightPanelStore(
       commit(sanitizeRightPanelState(next))
     },
     openTab(input) {
-      if (!input || typeof input.cwd !== "string" || !input.cwd.trim()) return null
-      if (!input.projectId && !input.sessionId) return null
+      const kind = input?.kind || "file"
+      if (!input || !isResourceKind(kind) || !resourceRegistry[kind].valid(input)) return null
       const mode: RightPanelFileMode =
         input.mode === "working" || input.mode === "index" ? input.mode : "all"
       const path = typeof input.path === "string" && input.path.trim() ? input.path : undefined
@@ -203,9 +202,9 @@ export function createRightPanelStore(
       const environment = input.environment?.trim() || "local"
       const candidate: RightPanelTab = {
         id: generateId(),
-        kind: "file",
+        kind,
         environment,
-        title: deriveRightTabTitle({ title: input.title, path, cwd: input.cwd, mode }),
+        title: deriveRightTabTitle({ title: input.title || (kind !== "file" ? resourceRegistry[kind].title() : undefined), path, cwd: input.cwd, mode }),
         cwd: input.cwd,
         ...(path ? { path } : {}),
         ...(input.projectId ? { projectId: input.projectId } : {}),
@@ -214,13 +213,19 @@ export function createRightPanelStore(
         ...(line ? { line } : {}),
         ...(typeof input.git === "boolean" ? { git: input.git } : {}),
         mode,
+        pinned: false,
+        lastAccessedAt: Date.now(),
         version: 1,
       }
+      candidate.route = validResourceRoute(candidate, input.route)
       const key = rightTabIdentity(candidate)
       const existing = state.tabs.find(tab => rightTabIdentity(tab) === key)
       if (existing) {
         const updated: RightPanelTab = {
           ...existing,
+          ...(candidate.projectId && !candidate.sessionId ? {projectId: candidate.projectId, sessionId: undefined, bindingId: undefined} : candidate.sessionId ? {projectId: candidate.projectId, sessionId: candidate.sessionId, bindingId: candidate.bindingId} : {}),
+          ...(candidate.route ? {route: candidate.route} : {}),
+          lastAccessedAt: Date.now(),
           title: input.title?.trim() ? deriveRightTabTitle(input) : existing.title,
           mode,
           ...(line !== undefined ? { line } : {}),
@@ -235,14 +240,13 @@ export function createRightPanelStore(
         return updated
       }
 
+      if (state.tabs.length >= MAX_RIGHT_PANEL_TABS) return null
       const nextTabs = [...state.tabs, candidate]
-      if (nextTabs.length > MAX_RIGHT_PANEL_TABS) {
-        nextTabs.shift()
-      }
       commit({
         ...state,
         open: true,
         activeTabId: candidate.id,
+        width: state.widthCustomized ? state.width : resourceRegistry[kind].defaultWidth,
         tabs: nextTabs,
       })
       return candidate
@@ -250,7 +254,7 @@ export function createRightPanelStore(
     activateTab(tabId) {
       if (!state.tabs.some(tab => tab.id === tabId)) return
       if (state.open && state.activeTabId === tabId) return
-      commit({ ...state, open: true, activeTabId: tabId })
+      commit({ ...state, open: true, activeTabId: tabId, tabs: state.tabs.map(tab => tab.id === tabId ? {...tab, lastAccessedAt: Date.now()} : tab) })
     },
     updateTab(tabId, patch) {
       const current = state.tabs.find(tab => tab.id === tabId)
@@ -260,7 +264,7 @@ export function createRightPanelStore(
       const nextLine = patch.line !== undefined ? patch.line : (patch.path !== undefined && patch.path !== current.path ? undefined : current.line)
       const nextTitle = patch.title !== undefined
         ? deriveRightTabTitle({ title: patch.title, path: nextPath, cwd: current.cwd, mode: nextMode })
-        : deriveRightTabTitle({ path: nextPath, cwd: current.cwd, mode: nextMode })
+        : current.kind === "file" ? deriveRightTabTitle({ path: nextPath, cwd: current.cwd, mode: nextMode }) : current.title
       if (
         nextPath === current.path &&
         nextMode === (current.mode ?? "all") &&
@@ -281,7 +285,7 @@ export function createRightPanelStore(
         ...state,
         activeTabId: existing && state.activeTabId === tabId ? existing.id : state.activeTabId,
         tabs: state.tabs.filter(tab => !existing || tab.id !== tabId)
-          .map(tab => tab.id === (existing?.id ?? tabId) ? {...updated, id: tab.id} : tab),
+          .map(tab => tab.id === (existing?.id ?? tabId) ? {...updated, id: tab.id, pinned: updated.pinned || tab.pinned} : tab),
       })
     },
     closeTab(tabId) {
@@ -306,8 +310,21 @@ export function createRightPanelStore(
         ...state,
         open: true,
         activeTabId: kept.id,
-        tabs: [kept],
+        tabs: state.tabs.filter(tab => tab.id === tabId || tab.pinned),
       })
+    },
+    setViewState(tabId, raw) {
+      const viewState = sanitizeResourceViewState(raw)
+      const tab = state.tabs.find(tab => tab.id === tabId)
+      if (!tab || JSON.stringify(tab.viewState) === JSON.stringify(viewState)) return
+      commit({...state, tabs: state.tabs.map(tab => tab.id === tabId ? {...tab, viewState} : tab)})
+    },
+    togglePinned(tabId) {
+      commit({...state, tabs: state.tabs.map(tab => tab.id === tabId ? {...tab, pinned: !tab.pinned} : tab)})
+    },
+    setDisplayMode(displayMode) {
+      if (!["side", "expanded", "focus"].includes(displayMode)) return
+      commit({...state, displayMode, focusReturnMode: displayMode === "focus" && state.displayMode !== "focus" ? state.displayMode || "side" : state.focusReturnMode})
     },
     closeAllTabs() {
       if (!state.tabs.length && !state.open) return
@@ -327,8 +344,8 @@ export function createRightPanelStore(
     },
     setWidth(width) {
       const clamped = clampRightPanelWidth(width)
-      if (clamped === state.width) return
-      commit({ ...state, width: clamped })
+      if (clamped === state.width && state.widthCustomized) return
+      commit({ ...state, width: clamped, widthCustomized: true })
     },
   }
 }

@@ -79,6 +79,15 @@ const open = (h,snapshot,placement) => {
   for (const frame of h.frames()) if (!h.messages.has(frame)) h.ready(frame);
 };
 const visible = h => h.frames().filter(frame => !frame.hidden);
+// Full-page navigation remains an explicit action in the resource tab menu.
+const openMain = (h, snapshot) => {
+  open(h, snapshot);
+  if (!/^\/(projects|issues)(?:[/?]|$)/.test(snapshot.route)) return;
+  const button = [...h.w.document.querySelectorAll('.resource-tab-menu-body button')].find(button => button.textContent === '在主页面打开');
+  assert(button, 'resource menu exposes the full-page entry');
+  button.click();
+  if (h.workspace && !h.messages.has(h.workspace)) h.ready(h.workspace);
+};
 
 test('global search opens from the visible workspace page or a focused conversation and keeps the result environment', t => {
   const h = harness(t);
@@ -142,7 +151,7 @@ for (const desktop of [false, true]) test(`message search restores its anchor in
 
 test('desktop home opens conversations in the current environment', t => {
   const h = harness(t, '#/projects', {desktop:true});
-  open(h,{route:'/projects/app',environment:'remote'});
+  openMain(h,{route:'/projects/app',environment:'remote'});
   h.w.dispatchEvent(new h.w.Event('workhub:desktop-home'));
   assert.equal(h.w.location.hash, '#/sessions');
   assert.equal(h.w.location.search, '?environment=remote');
@@ -198,7 +207,7 @@ test('a late conversation restore cannot override navigation back to projects', 
   h.send(h.workspace,'workhub:page-open',{snapshot:conversation('one')});
   const reader = h.frames().find(frame => frame !== h.workspace), navigation = h.nav();
   h.ready(reader,false); h.ready(navigation,false);
-  open(h,{route:'/projects/app',environment:'local'});
+  openMain(h,{route:'/projects/app',environment:'local'});
   h.send(reader,'workhub:page-restored'); h.send(navigation,'workhub:page-restored');
   assert.deepEqual(visible(h),[h.workspace]);
   assert.equal(navigation.parentElement.hidden,false);
@@ -249,7 +258,7 @@ test('a retained creation form can finish restoring while its alternate is visib
   h.send(terminal,'workhub:page-restored');
   h.send(reader,'workhub:conversation-kind',{kind:'terminal',snapshot:draft});
   assert.deepEqual(visible(h),[terminal]);
-  open(h,{route:'/projects',environment:'local'});
+  openMain(h,{route:'/projects',environment:'local'});
   open(h,{route:'/sessions',environment:'local'});
   assert.deepEqual(visible(h),[terminal]);
 });
@@ -274,14 +283,14 @@ for (const desktop of [false, true]) test(`saving a draft keeps navigator filter
 test('independent pages reuse one document and preserve project routes and directory parameters', t => {
   const h = harness(t);
   for (const route of ['/projects','/projects/app','/projects/app/git?path=%2Frepo%2Fapp','/projects/app/worktrees','/projects/app','/settings']) {
-    open(h,{route,environment:'remote'});
+    openMain(h,{route,environment:'remote'});
     assert.equal(h.frames().length,1);
     assert.equal(visible(h)[0],h.workspace);
     assert.equal(h.w.location.hash,'#' + route);
     assert.equal(h.w.location.search,'?environment=remote');
     assert.equal(h.messages.get(h.workspace).findLast(message => message.type === 'workhub:page-restore').snapshot.route,route);
   }
-  assert.equal(h.w.document.querySelector('[role="tab"]'),null);
+  assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden,true);
   assert.equal(h.requests.length,0);
   for (const key of ['t','w','Tab','1']) {
     const event = new h.w.KeyboardEvent('keydown',{key,ctrlKey:true,cancelable:true});
@@ -299,12 +308,9 @@ test('parallel Agents remain mounted while sidebar navigation opens independent 
   assert.equal(readers.length,3);
   assert.equal(h.nav().hidden,false);
   h.send(h.nav(),'workhub:page-open',{snapshot:{route:'/projects/app',environment:'local'}});
-  assert.equal(visible(h).length,1);
-  assert.equal(visible(h)[0],h.workspace);
+  assert.deepEqual(visible(h),readers);
+  assert.equal(h.w.document.querySelectorAll('.resource-page-frame').length,1);
   assert.equal(h.nav().parentElement.hidden,false);
-  const geometry = h.messages.get(h.workspace).findLast(message => message.type === 'workhub:page-pane');
-  assert.equal(geometry.shared,false);
-  assert.equal(geometry.split,false);
   open(h,{route:'/sessions',environment:'local'});
   assert.deepEqual(visible(h),readers);
   assert.deepEqual(readers.map(frame => frame.contentDocument),documents);
@@ -404,15 +410,16 @@ test('late updates from the hidden workspace cannot replace a parallel Agent', t
   assert.equal(h.w.location.hash.split('?')[0],'#/sessions');
 });
 
-test('page navigation from a single reader preserves its conversation and opens the workspace document', t => {
+test('page navigation from a single reader preserves its conversation and opens a resource tab', t => {
   const h = harness(t);
   open(h,conversation('one')); const reader = visible(h)[0]; h.ready(reader); h.ready(h.nav());
   h.send(reader,'workhub:page-state',{snapshot:{route:'/projects/app',environment:'local'}});
-  assert.deepEqual(visible(h),[h.workspace]);
-  assert.equal(h.w.location.hash,'#/projects/app');
+  assert.deepEqual(visible(h),[reader]);
+  assert.equal(h.w.document.querySelectorAll('.resource-page-frame').length,1);
+  assert.equal(h.w.location.hash.split('?')[0],'#/sessions');
   const restored = h.messages.get(reader).findLast(message => message.type === 'workhub:page-restore');
   assert.equal(restored.snapshot.conversation.selected,'one');
-  assert.equal(restored.active,false);
+  assert.equal(restored.active,true);
   open(h,{route:'/sessions',environment:'local'});
   assert.deepEqual(visible(h),[reader]);
 });
@@ -453,7 +460,7 @@ for (const desktop of [false,true]) test(`header destinations, search and refres
   const trigger = h.w.document.createElement('button');
   h.chrome.at(-1).props.search(trigger);
   assert.equal(h.search.openers.at(-1),trigger);
-  open(h,{route:'/projects/app',environment:'remote'});
+  openMain(h,{route:'/projects/app',environment:'remote'});
   assert.equal(h.chrome.at(-1).props.activeView,'projects');
   const refreshed = [];
   h.workspace.contentWindow.WorkHubPage.refresh = async () => {refreshed.push('workspace'); return 'updated';};
@@ -466,9 +473,11 @@ for (const desktop of [false,true]) test(`header destinations, search and refres
   assert.equal(await h.chrome.at(-1).props.refresh(),'failed');
   for (const view of ['issues','settings','projects']) {
     h.chrome.at(-1).props.navigate(view);
-    assert.equal(h.w.location.hash,'#/' + view);
+    if (view === 'settings') {
+      assert.equal(h.w.location.hash,'#/settings');
+      assert.equal(h.chrome.at(-1).props.activeView,view);
+    } else assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden,false);
     assert.equal(h.w.location.search,'?environment=remote');
-    assert.equal(h.chrome.at(-1).props.activeView,view);
   }
   const drafts = [];
   Object.assign(h.nav().contentWindow.WorkHubPage,{
@@ -502,7 +511,7 @@ for (const desktop of [false,true]) test(`back and forward restore the exact ret
   const draft = body.appendChild(document.createElement('textarea'));
   draft.value = 'unsent draft';
   const route = '/projects/app?directory=%2Frepo%2Ffeature';
-  open(h, {route,environment:'remote'});
+  openMain(h, {route,environment:'remote'});
   const length = h.w.history.length;
   await traverse(h, () => h.chrome.at(-1).props.back());
   assert.deepEqual(visible(h), [reader]);
@@ -541,7 +550,7 @@ test('history restores focused split readers and keyboard navigation works insid
   open(h,conversation('one'));
   open(h,conversation('two'),'split');
   const readers = visible(h);
-  open(h,{route:'/projects/app',environment:'local'});
+  openMain(h,{route:'/projects/app',environment:'local'});
   const key = new h.workspace.contentWindow.KeyboardEvent('keydown', {key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true});
   await traverse(h, () => h.workspace.contentDocument.dispatchEvent(key));
   assert.equal(key.defaultPrevented,true);
@@ -576,7 +585,7 @@ test('an initially empty conversation destination resolves in place instead of t
   open(h,conversation('one'));
   assert.equal(h.w.history.length,1);
   assert.equal(h.chrome.at(-1).props.canGoBack,false);
-  open(h,{route:'/projects',environment:'local'});
+  openMain(h,{route:'/projects',environment:'local'});
   await traverse(h, () => h.w.history.back());
   assert.equal(h.w.location.hash.split('?')[0],'#/sessions');
   assert.equal(h.chrome.at(-1).props.canGoBack,false);
@@ -589,7 +598,7 @@ test('starting in conversations loads the resource workspace on its first visit 
   open(h,conversation('one'));
   const reader = visible(h)[0];
   assert.equal(h.workspace,null);
-  open(h,{route:'/projects/app?directory=%2Frepo',environment:'remote'});
+  openMain(h,{route:'/projects/app?directory=%2Frepo',environment:'remote'});
   const workspace = h.workspace;
   assert.deepEqual(visible(h),[workspace]);
   const url = new URL(workspace.src);
@@ -1163,4 +1172,47 @@ test('a working-details popover keeps Escape ahead of the compact navigator', t 
   details.querySelector('summary').dispatchEvent(key);
   assert.equal(key.defaultPrevented, false, 'the local popover must receive an unconsumed Escape');
   assert.equal(h.w.document.getElementById('workspaceNavigationToggle').getAttribute('aria-expanded'), 'true');
+});
+
+for (const desktop of [false,true]) test(`resource pages preserve conversations, pins, view state and focus geometry (desktop=${desktop})`, async t => {
+  const h=harness(t,'#/sessions',{desktop,width:1800});
+  open(h,conversation('resource-reader'));
+  const reader=visible(h)[0], document=reader.contentDocument;
+  open(h,{route:'/projects',environment:'local',title:'Projects'});
+  const list=h.w.document.querySelector('.resource-page-frame');
+  h.ready(list);
+  h.send(list,'workhub:page-state',{snapshot:{route:'/projects',environment:'local',title:'Projects',resourceView:{search:'fixture',filter:'dirty',scrollTop:123}}});
+  h.send(list,'workhub:page-open',{snapshot:{route:'/projects/app',environment:'local',title:'App'}});
+  const project=h.w.document.querySelectorAll('.resource-page-frame')[1];
+  h.ready(project);
+  assert.deepEqual(visible(h),[reader]);
+  assert.equal(reader.contentDocument,document);
+  assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2);
+  h.send(list,'workhub:page-open',{snapshot:{route:'/projects/app',environment:'local',title:'Renamed App'}});
+  assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2);
+  const action=text=>[...h.w.document.querySelectorAll('.resource-tab-menu-body button')].find(button=>button.textContent===text);
+  action('固定标签页').click();
+  open(h,{route:'/issues',environment:'local',title:'Issues'});
+  action('关闭其他标签页').click();
+  assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2,'pinned project survives closing other tabs');
+  const display=label=>h.w.document.querySelector(`button[aria-label="${label}"]`);
+  display('扩展资源工作区').click();
+  const expanded=h.w.document.body.style.getPropertyValue('--workspace-right-panel-width');
+  display('专注资源工作区').click();
+  assert(h.w.document.body.hasAttribute('data-resource-focus'));
+  assert.equal(reader.contentDocument,document);
+  display('退出专注模式').click();
+  assert(!h.w.document.body.hasAttribute('data-resource-focus'));
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-right-panel-width'),expanded);
+  assert.equal(display('扩展资源工作区').getAttribute('aria-pressed'),'true');
+  open(h,conversation('other-reader'));
+  assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2);
+  h.send(visible(h)[0],'workhub:conversation-missing',{sessionId:'other-reader',environment:'local'});
+  assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2);
+  await new Promise(resolve=>setTimeout(resolve,270));
+  const saved=JSON.parse(h.w.localStorage.getItem('workhub:pane-layout:v1:default'));
+  assert.deepEqual(saved.rightPanel.tabs.map(tab=>tab.kind),['project','issue-list']);
+  assert.equal(saved.rightPanel.tabs[0].pinned,true);
+  const restored=harness(t,'#/sessions',{desktop,savedLayout:JSON.stringify(saved)});
+  assert.equal(restored.w.document.querySelectorAll('.resource-page-frame').length,2);
 });

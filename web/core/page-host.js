@@ -213,6 +213,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   function rightPanelOverlay() {
     const st = rightPanelStore.getState();
     if (!st.open) return false;
+    if (st.displayMode === 'focus') return true;
     const leftReserve = sharedLayout() ? renderedConversationListWidth() : 0;
     return innerWidth - leftReserve - st.width < 360;
   }
@@ -395,16 +396,17 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const state = rightPanelStore.getState();
     if (state.open) ensureRightPanelResize();
     const overlay = rightPanelOverlay();
-    rightPanelLiveWidth = state.width;
-    document.body.style.setProperty('--workspace-right-panel-width', state.width + 'px');
+    const width = state.displayMode === 'expanded' ? Math.max(state.width, rightPanelBounds().max) : state.width;
+    rightPanelLiveWidth = width;
+    document.body.style.setProperty('--workspace-right-panel-width', width + 'px');
+    document.body.toggleAttribute('data-resource-focus', state.open && state.displayMode === 'focus');
     document.body.toggleAttribute('data-right-panel-open', state.open);
     document.body.toggleAttribute('data-right-panel-overlay', state.open && overlay);
     rightPanelContainer.hidden = !state.open;
-    rightPanelResize.hidden = !state.open || overlay;
+    rightPanelResize.hidden = !state.open || overlay || state.displayMode === 'focus';
     rightPanelEngine.render(
       rightPanelContainer,
-      state.open
-        ? {
+      {
             state,
             overlay,
             onActivateTab: tabId => {
@@ -433,25 +435,51 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
               schedulePersist();
               renderRightPanel();
             },
+            onCloseOtherTabs: tabId => { rightPanelStore.closeOtherTabs(tabId); schedulePersist(); renderRightPanel(); renderChrome(); },
+            onTogglePinned: tabId => { rightPanelStore.togglePinned(tabId); schedulePersist(); renderRightPanel(); },
+            onDisplayMode: mode => { rightPanelStore.setDisplayMode(mode); schedulePersist(); renderLayout(); },
+            onPageOpen: message => dispatchOpen(message),
+            onShortcut: workspaceKeydown,
+            onGlobalSearch: () => search.open(),
+            onPageState: (tabId, snapshot) => {
+              const tab = rightPanelStore.getState().tabs.find(tab => tab.id === tabId);
+              if (!tab) return;
+              const expected = rightPanelEngine.snapshot(tab);
+              if (snapshot.route !== expected.route || snapshot.environment !== expected.environment) return;
+              if (snapshot.resourceView) {
+                const previous = rightPanelStore.getState();
+                rightPanelStore.setViewState(tabId, snapshot.resourceView);
+                if (previous !== rightPanelStore.getState()) schedulePersist();
+              }
+              if (snapshot.title && snapshot.title !== tab.title) {
+                rightPanelStore.updateTab(tabId, {title: snapshot.title});
+                schedulePersist(); renderRightPanel();
+              }
+            },
+            onFullPage: tab => { rightPanelStore.setOpen(false); openPage(rightPanelEngine.snapshot(tab), true); schedulePersist(); },
             onCollapse: () => {
               rightPanelStore.setOpen(false);
               schedulePersist();
               renderLayout();
             },
-          }
-        : null,
+          },
     );
   }
 
   function openRightFileTab(snapshot) {
     const clean = normalize(snapshot);
     if (!isFileSnapshot(clean)) return false;
-    const tab = rightPanelStore.openTab({
-      environment: clean.environment || 'local',
-      title: clean.title,
-      ...clean.file,
-    });
-    if (!tab) return false;
+    return openResourceTab({...clean, title:snapshot.title});
+  }
+
+  function openResourceTab(snapshot) {
+    const input = rightPanelEngine.fromSnapshot(snapshot);
+    if (!input) return false;
+    const tab = rightPanelStore.openTab(input);
+    if (!tab) {
+      window.alert(uiText("已达到标签页上限，请先关闭不需要的标签页。"));
+      return true;
+    }
     schedulePersist();
     renderLayout();
     return true;
@@ -949,6 +977,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       return;
     }
     const frameHasModal = !!event.currentTarget?.querySelector?.('dialog[open]');
+    const resources = rightPanelStore.getState();
+    if (event.key === 'Escape' && resources.open && resources.displayMode === 'focus' && !frameHasModal && !document.getElementById('globalSearch')?.open) {
+      event.preventDefault();
+      rightPanelStore.setDisplayMode(resources.focusReturnMode || 'side');
+      schedulePersist(); renderLayout(); return;
+    }
     if (conversationsVisible && !navigation?.modalOpen && !document.getElementById('globalSearch')?.open && !frameHasModal) {
       const command = layoutEngine.matchPaneShortcut(event, mac);
       if (command) {
@@ -1319,7 +1353,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (isConversationView(target) || isTerminal(target)) {
       openPaneContent(target, message.placement, pageID, {create: !!message.create});
     } else {
-      openPage(target);
+      openPage(target, restoringVisit);
     }
   }
 
@@ -1355,9 +1389,13 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     update();
   }
 
-  function openPage(snapshot) {
+  function openPage(snapshot, fullPage = false) {
     const clean = normalize(snapshot);
     compactNavigationOpen = false;
+    if (!fullPage && rightPanelEngine.fromSnapshot(clean)) {
+      openResourceTab({...clean, title:snapshot.title});
+      return;
+    }
     if (isFileSnapshot(clean)) {
       openRightFileTab(clean);
       return;
@@ -1640,7 +1678,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       if (page !== workspace && clean.route !== '/sessions' && !isPaneView(clean)) {
         const original = page.snapshot;
         openPage(clean);
-        send(page, 'workhub:page-restore', {snapshot: original, active: false});
+        send(page, 'workhub:page-restore', {snapshot: original, active: !!page.visible});
         return;
       }
       if (clean.conversation?.creating && !isTerminal(clean)) clean.terminal = {...page.snapshot.terminal, ...clean.terminal};
@@ -1761,7 +1799,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     historyPending = false;
     if (appliedURL === location.href) return;
     appliedURL = location.href;
-    openPage(locationSnapshot());
+    openPage(locationSnapshot(), true);
   }
   window.addEventListener('hashchange', followURL);
   window.addEventListener('popstate', followURL);
@@ -1785,5 +1823,5 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const initial = normalize(locationSnapshot());
   const workspace = createPage(initial, 'workspace');
   sharedListWidth?.subscribe(paintConversationListWidth);
-  openPage(initial);
+  openPage(initial, true);
 })();
