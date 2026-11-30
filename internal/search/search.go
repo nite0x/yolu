@@ -29,8 +29,8 @@ type Message struct {
 }
 
 type Match struct {
-	Source
-	Message
+	Source  `json:"source"`
+	Message `json:"message"`
 	Snippet string `json:"snippet"`
 }
 
