@@ -2,7 +2,10 @@ import {uiText} from "@/shared/i18n"
 import {File, FileDiff, parsePatchFiles} from "@pierre/diffs"
 
 export interface FilePreview { text: string; format?: "patch" | "file" | "text" | "image"; name: string; path?: string; data_url?: string; truncated?: boolean; line?: number }
-export interface FileDisplay { render(container: HTMLElement, preview: FilePreview, split: boolean): () => void }
+export interface FileDisplay {
+  render(container: HTMLElement, preview: FilePreview, split: boolean): () => void
+  loadMarkdown(): Promise<(container: HTMLElement, text: string) => () => void>
+}
 
 // The app permits external styles and CSSOM updates, but blocks inline style
 // tags/attributes. Pierre emits grid row spans and token colors as attributes;
@@ -37,6 +40,7 @@ function createStyleInstaller() {
 }
 
 const display: FileDisplay = {
+  loadMarkdown: () => import("./markdown-preview").then(module => module.renderMarkdownPreview),
   render(container, preview, split) {
     const installStyles = createStyleInstaller()
     const renderedNodes = new Set<HTMLElement>()

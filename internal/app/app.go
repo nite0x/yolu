@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -27,6 +28,7 @@ type App struct {
 	closeOnce           sync.Once
 	closeErr            error
 	pickDirectory       func(context.Context) (string, error)
+	openWorkspaceFile   func(context.Context, string, bool) error
 	directoryPickerBusy atomic.Bool
 	mcpInstallMu        sync.Mutex
 	terminalWorktreeMu  sync.RWMutex
@@ -45,6 +47,9 @@ func openAppForExecution(dataDir, root string, remote *execution.Client) (*App, 
 	projects.ReserveWorktree = sessions.ReserveWorktree
 	a := &App{Execution: env, Projects: projects, Sessions: sessions, Terminals: terminal.New(), token: model.NewID() + model.NewID(), pickDirectory: platform.PickDirectory}
 	if remote == nil {
+		if runtime.GOOS == "darwin" {
+			a.openWorkspaceFile = platform.OpenMacFile
+		}
 		if launch, err := currentMCPLaunch(env.DataDir); err == nil {
 			sessions.AssistantMCP = []string{launch.Command, "--mcp", "--data", launch.DataDir}
 		}

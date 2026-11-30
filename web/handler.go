@@ -15,6 +15,7 @@ type UISettings struct {
 	SendShortcut             string
 	ConversationProjectOrder []string
 	PaneLayout               string
+	HostFileActions          func(*http.Request) bool
 }
 
 // ValidColorTheme reports whether a saved appearance choice may be written into
@@ -84,6 +85,7 @@ func Handler(token string, readOnly bool, settings ...func() UISettings) http.Ha
 		sendShortcut := "enter"
 		var projectOrder []string
 		var paneLayout string
+		fileActions := ""
 		if len(settings) > 0 {
 			preferences := settings[0]()
 			if preferences.Language == "en" || preferences.Language == "zh-CN" {
@@ -97,10 +99,14 @@ func Handler(token string, readOnly bool, settings ...func() UISettings) http.Ha
 			}
 			projectOrder = preferences.ConversationProjectOrder
 			paneLayout = preferences.PaneLayout
+			if preferences.HostFileActions != nil && preferences.HostFileActions(r) {
+				fileActions = "finder"
+			}
 		}
 		page = strings.ReplaceAll(page, "__UI_LANGUAGE__", choice)
 		page = strings.ReplaceAll(page, "__UI_COLOR_THEME__", theme)
 		page = strings.ReplaceAll(page, "__UI_SEND_SHORTCUT__", sendShortcut)
+		page = strings.ReplaceAll(page, "__HOST_FILE_ACTIONS__", fileActions)
 		page = strings.ReplaceAll(page, "__STYLE_NONCE__", styleNonce)
 		mode := "interactive"
 		if readOnly {

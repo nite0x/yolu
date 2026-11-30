@@ -93,21 +93,8 @@ func (a *Service) SessionFilesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := execution.WithClient(r.Context(), a.Execution.Remote)
-	roots := a.fileRoots(ctx, record)
-	root := r.URL.Query().Get("path")
-	if root == "" && len(roots) > 0 {
-		root = roots[0]
-	}
-	allowed := false
-	for _, candidate := range roots {
-		if platform.SameWorkspacePath(root, candidate) {
-			root = candidate
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		httpx.WriteError(w, 400, "只能浏览此对话的工作目录及附加目录")
+	root, ok := a.fileBrowserRoot(w, ctx, record, r.URL.Query().Get("path"))
+	if !ok {
 		return
 	}
 	relative, file := r.URL.Query().Get("dir"), r.URL.Query().Has("file")
@@ -120,6 +107,34 @@ func (a *Service) SessionFilesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, 200, result)
+}
+
+// FileBrowserRoot applies the same saved-directory scope to native file actions.
+func (a *Service) FileBrowserRoot(w http.ResponseWriter, r *http.Request, id, root string) (string, bool) {
+	record, err := a.resolveSession(r.Context(), id)
+	if err != nil {
+		writeConversationError(w, err)
+		return "", false
+	}
+	if record.Provider == model.ProviderCodexCloud {
+		httpx.WriteError(w, 409, "请通过云端对话访问云端文件")
+		return "", false
+	}
+	return a.fileBrowserRoot(w, r.Context(), record, root)
+}
+
+func (a *Service) fileBrowserRoot(w http.ResponseWriter, ctx context.Context, record model.Session, root string) (string, bool) {
+	roots := a.fileRoots(ctx, record)
+	if root == "" && len(roots) > 0 {
+		root = roots[0]
+	}
+	for _, candidate := range roots {
+		if platform.SameWorkspacePath(root, candidate) {
+			return candidate, true
+		}
+	}
+	httpx.WriteError(w, 400, "只能浏览此对话的工作目录及附加目录")
+	return "", false
 }
 
 func (a *Service) fileRoots(ctx context.Context, record model.Session) []string {

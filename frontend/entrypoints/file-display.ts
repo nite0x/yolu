@@ -1,3 +1,3 @@
-import {installFileDisplay} from "@/features/files/runtime/viewer"
+import {installFileDisplay} from "@/features/files/ui/viewer"
 
 installFileDisplay(window)

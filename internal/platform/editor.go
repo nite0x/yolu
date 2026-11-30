@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // EditorCommand uses argument arrays throughout; repository paths are never
@@ -123,6 +125,23 @@ func OpenDirectory(path, distro string) error {
 		cmd = exec.Command("xdg-open", path)
 	}
 	return startDesktopCommand(cmd)
+}
+
+// OpenMacFile uses Launch Services for both selecting and opening a file.
+func OpenMacFile(ctx context.Context, path string, reveal bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	args := []string{path}
+	if reveal {
+		args = []string{"-R", path}
+	}
+	if err := exec.CommandContext(ctx, "/usr/bin/open", args...).Run(); err != nil {
+		if reveal {
+			return fmt.Errorf("无法在访达中显示此文件：%w", err)
+		}
+		return fmt.Errorf("无法使用默认应用打开此文件：%w", err)
+	}
+	return nil
 }
 
 func OpenExternal(raw string) error {

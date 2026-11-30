@@ -32,6 +32,7 @@ func (a *App) handler() http.Handler {
 	}
 	mux.Handle("GET /api/state", overview.New(a.Execution, a.Projects))
 	mux.HandleFunc("POST /api/dialogs/directory", a.pickDirectoryHandler)
+	mux.HandleFunc("POST /api/files/open", a.openWorkspaceFileHandler)
 	mux.HandleFunc("GET /api/project-inventory", a.projectInventoryHandler)
 	mux.HandleFunc("POST /api/issues/open-linear", func(w http.ResponseWriter, r *http.Request) {
 		if isBrowserRequest(r) {
@@ -77,6 +78,7 @@ func (a *App) assetsHandler() http.Handler {
 			Language: a.uiLanguage(), ColorTheme: a.uiColorTheme(), SendShortcut: a.uiSendShortcut(),
 			ConversationProjectOrder: a.conversationProjectOrder(),
 			PaneLayout:               a.savedPaneLayout(context.Background(), defaultPaneLayoutCtx),
+			HostFileActions:          a.canOpenWorkspaceFile,
 		}
 	})
 }

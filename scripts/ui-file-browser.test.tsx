@@ -19,11 +19,12 @@ before(async () => {
   })
   bundle = `${browser.outputFiles[0].text}\nwindow.Browser = Browser;`
   const viewer = await build({
-    entryPoints: ["frontend/features/files/runtime/viewer.ts"],
+    entryPoints: ["frontend/features/files/ui/viewer.ts"],
     bundle: true,
     write: false,
     format: "iife",
     globalName: "Viewer",
+    jsx: "automatic",
     plugins: [
       {
         name: "renderer-lifecycle-fixture",
@@ -105,6 +106,29 @@ const changedFiles = {
   ],
   branch: "main",
 }
+
+test("Markdown file references with a line start in source view", async () => {
+  const h = fixture()
+  try {
+    const request: BrowserRequest = (async (path: string) =>
+      path.includes("&dir=")
+        ? directory("README.md")
+        : {format: "file", text: "# Heading\n\nReferenced line"}) as BrowserRequest
+    h.mount({
+      project: "repo",
+      path: "/repo",
+      environment: "local",
+      request,
+      reference: {path: "README.md", line: 3, version: 1},
+    })
+    const document = h.window.document
+    await until(() => document.querySelector("#changesText")?.textContent.includes("Referenced line"))
+    assert.equal(document.querySelector(".file-preview-modes button[aria-pressed=true]")?.textContent, "源码")
+    assert.deepEqual(h.errors, [])
+  } finally {
+    h.close()
+  }
+})
 
 test("changing a retained file browser resource aborts its old preview and never carries selection into the new resource", async () => {
   const h = fixture()

@@ -26,7 +26,7 @@ const viewerOptions = {
   absWorkingDir: fileURLToPath(new URL('../', import.meta.url)),
   entryPoints: { 'file-display': 'frontend/entrypoints/file-display.ts' },
   outdir: 'web/ui/files', bundle: true, splitting: true, format: 'esm',
-  target: ['es2022'], minify: true, legalComments: 'linked',
+  target: ['es2022'], jsx: 'automatic', minify: true, legalComments: 'linked',
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
 };
 if (watch) {

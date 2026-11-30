@@ -4,12 +4,13 @@ import {flushSync} from "react-dom"
 import {createRecoverableRoot as createRoot} from "@/shared/ui/feedback/root"
 import {ChevronDown, ChevronRight, CodeXml, Folder, FolderOpen, PanelRightOpen, RefreshCw} from "lucide-react"
 import {FileTypeIcon} from "@/shared/ui/file-type-icon"
+import {FileContextMenu, type FileAction} from "./file-context-menu"
 import {FileSplit} from "./split"
 import {Button} from "@/shared/ui/primitives/button"
 import {NativeSelect, NativeSelectOption as Option} from "@/shared/ui/primitives/native-select"
 import {IconButton} from "@/shared/ui/actions/button"
 import type {ChangedFile} from "@/features/files/model/changes"
-import type {FileDisplay, FilePreview} from "../runtime/viewer"
+import type {FileDisplay, FilePreview} from "./viewer"
 
 export type BrowserRequest = <T>(path: string, options?: RequestInit & {environment?: string}) => Promise<T>
 export interface BrowserProps { project?: string; session?: string; binding?: string; git?: boolean; path: string; environment: string; request: BrowserRequest; idPrefix?: string; initialMode?: string; reference?: {path: string; line?: number; version: number; mode?: "working" | "index"}; onSelectFile?: (path: string, mode: string) => void; onOpenInPane?: (file: {path?: string; line?: number; mode: string}) => void }
@@ -30,7 +31,7 @@ function loadDisplay() {
   return displayPromise
 }
 
-function Preview({ preview, split, id }: { preview: FilePreview; split: boolean; id: string }) {
+function Preview({ preview, split, id, markdown }: { preview: FilePreview; split: boolean; id: string; markdown: boolean }) {
   const target = useRef<HTMLElement>(null)
   const [error, setError] = useState("")
   useEffect(() => {
@@ -45,21 +46,23 @@ function Preview({ preview, split, id }: { preview: FilePreview; split: boolean;
       return () => { container.replaceChildren() }
     }
     container.textContent = uiText("正在加载文件查看器…")
-    void loadDisplay().then(display => {
+    void loadDisplay().then(async display => {
+      if (!active) return
+      const renderMarkdown = markdown ? await display.loadMarkdown() : undefined
       if (!active) return
       container.replaceChildren()
-      dispose = display.render(container, preview, split)
+      dispose = renderMarkdown ? renderMarkdown(container, preview.text) : display.render(container, preview, split)
     }).catch(error => {
       if (!active) return
       container.textContent = preview.text
       setError(error instanceof Error ? error.message : String(error))
     })
     return () => { active = false; dispose?.(); container.replaceChildren() }
-  }, [preview, split])
+  }, [preview, split, markdown])
   return <>
     {error && <p role="status" className="quiet">{error}{uiText("，已显示纯文本内容。")}</p>}
     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to focus and scroll this read-only file viewport. */}
-    <section ref={target} id={id} className="changes-text" tabIndex={0} aria-label={uiText("只读文件内容与差异")} />
+    <section ref={target} id={id} className={markdown && !error ? "changes-text file-markdown-preview" : "changes-text"} tabIndex={0} aria-label={uiText("只读文件内容与差异")} />
   </>
 }
 
@@ -70,6 +73,25 @@ function ImagePreview({ preview, id }: { preview: FilePreview; id: string }) {
   return <section id={id} className="changes-text file-image-preview" tabIndex={0} aria-label={uiText("只读图片预览")}>
     {failed || !source ? <p role="alert">{uiText("图片无法显示，文件可能已损坏。")}</p> : <img src={source} alt={preview.name} onError={() => setFailed(true)} />}
   </section>
+}
+
+function FileContent({ preview, split, id }: { preview: FilePreview; split: boolean; id: string }) {
+  const [view, setView] = useState<"preview" | "source">(preview.line ? "source" : "preview")
+  const isMarkdown = preview.format === "file" && !preview.truncated && /\.md$/i.test(preview.name)
+  const path = preview.path || preview.name
+  return <>
+    <div className="file-preview-header">
+      <p className="file-preview-path" title={path}>{path}</p>
+      {isMarkdown && (
+        /* biome-ignore lint/a11y/useSemanticElements: These display-mode buttons form an action group, not a form fieldset. */
+        <div role="group" aria-label={uiText("Markdown 显示方式")} className="file-preview-modes">
+          <Button type="button" variant={view === "preview" ? "secondary" : "ghost"} size="xs" aria-pressed={view === "preview"} onClick={() => setView("preview")}>{uiText("预览")}</Button>
+          <Button type="button" variant={view === "source" ? "secondary" : "ghost"} size="xs" aria-pressed={view === "source"} onClick={() => setView("source")}>{uiText("源码")}</Button>
+        </div>
+      )}
+    </div>
+    {preview.format === "image" ? <ImagePreview preview={preview} id={id} /> : <Preview preview={preview} split={split} id={id} markdown={isMarkdown && view === "preview"} />}
+  </>
 }
 
 function DirectoryTree({ directory = "", selected, choose, request, endpoint, environment, depth = 0 }: {
@@ -114,11 +136,28 @@ export function FileBrowser({ project, session, binding, git = !!project, path, 
   const [preview, setPreview] = useState<FilePreview>()
   const [listingError, setListingError] = useState("")
   const [previewError, setPreviewError] = useState("")
+  const [fileActionError, setFileActionError] = useState("")
   const [loading, setLoading] = useState(false)
   const [listing, setListing] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [split, setSplit] = useState(true)
   const [branch, setBranch] = useState("")
+  const fileAction = useRef<AbortController | null>(null)
+  useEffect(() => () => fileAction.current?.abort(), [])
+  const canOpenFile = environment === "local" && !!(session || project) &&
+    document.querySelector<HTMLMetaElement>('meta[name="host-file-actions"]')?.content === "finder"
+  const openFile = (file: string, action: FileAction) => {
+    if (fileAction.current) return
+    const abort = new AbortController()
+    fileAction.current = abort
+    setFileActionError("")
+    void request("/api/files/open", {
+      method: "POST", environment, signal: abort.signal,
+      body: JSON.stringify({...(session ? {session} : {project}), path, file, action}),
+    }).catch(error => {
+      if (!abort.signal.aborted) setFileActionError(error instanceof Error ? error.message : String(error))
+    }).finally(() => { fileAction.current = null })
+  }
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   // Selection is an event; changing a host callback must not reload the resource.
@@ -173,7 +212,10 @@ export function FileBrowser({ project, session, binding, git = !!project, path, 
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false; abort.abort() }
   }, [previewEndpoint, path, environment, mode, selected, refresh, request, reference])
-  const error = [listingError, previewError].filter(Boolean).join("\n")
+  const error = [listingError, previewError, fileActionError].filter(Boolean).join("\n")
+  const tree = <FileContextMenu key={mode} onAction={canOpenFile ? openFile : undefined} className="browser-files" id={`${idPrefix}Files`} aria-label={mode === "all" ? uiText("全部文件") : uiText("改动文件")}>
+    {mode === "all" ? <>{reference && /^(?:\/|[a-z]:[\\/])/i.test(reference.path) && <Button type="button" variant={selected === reference.path ? "secondary" : "ghost"} className="h-auto w-full justify-start whitespace-normal text-left break-all aria-pressed:bg-[var(--yolu-selected)] aria-pressed:text-primary" data-change-file={reference.path} aria-pressed={selected === reference.path} onClick={() => choose(reference.path)}><FileTypeIcon path={reference.path} /><span>{reference.path}</span></Button>}<DirectoryTree key={refresh} selected={selected} choose={choose} request={request} endpoint={`${filesEndpoint}?${query}`} environment={environment} /></> : listing ? <p role="status">{uiText("正在读取改动文件…")}</p> : <div className="changes-file-list">{visible.length ? visible.map(file => <Button type="button" key={file.path} variant={file.path === selected ? "secondary" : "ghost"} className="h-auto w-full justify-start whitespace-normal text-left break-all aria-pressed:bg-[var(--yolu-selected)] aria-pressed:text-primary" data-change-file={file.path} aria-pressed={file.path === selected} onClick={() => choose(file.path)}><FileTypeIcon path={file.path} /><code className="shrink-0 browser-change-status" data-status={file.untracked || file.index === "A" ? "added" : file.index === "D" || file.working === "D" ? "deleted" : "modified"}>{file.untracked ? "??" : `${file.index}${file.working}`}</code><span>{file.previous ? `${file.previous} → ` : ""}{file.path}</span></Button>) : <p className="quiet">{uiText("此区域没有改动。")}</p>}</div>}
+  </FileContextMenu>
   return <div className="file-browser" data-mode={mode}>
     <p id={`${idPrefix}Context`} className="dialog-description break-all" title={path}>{path}{branch ? ` · ${branch}` : ""}{" "}{uiText("· 只读")}</p>
     <div className="changes-controls"><div className="changes-control-field"><label htmlFor={`${idPrefix}Mode`}>{uiText("查看")}</label><NativeSelect size="sm" className="border-0 shadow-none text-xs hover:bg-accent" id={`${idPrefix}Mode`} value={mode} onChange={event => { setMode(event.target.value); setSelected(""); setFiles([]); setPreview(undefined); setListingError(""); setPreviewError(""); onSelectFile?.("", event.target.value) }}>
@@ -186,11 +228,11 @@ export function FileBrowser({ project, session, binding, git = !!project, path, 
         {onOpenInPane && <IconButton size="icon-sm" label={uiText("在面板中打开")} onClick={() => onOpenInPane({path: selected || undefined, line: reference?.path === selected ? reference.line : undefined, mode})}><PanelRightOpen aria-hidden="true" /></IconButton>}
       </div>
     </div>
-    <FileSplit tree={<nav className="browser-files" id={`${idPrefix}Files`} aria-label={mode === "all" ? uiText("全部文件") : uiText("改动文件")}>
-      {mode === "all" ? <>{reference && /^(?:\/|[a-z]:[\\/])/i.test(reference.path) && <Button type="button" variant={selected === reference.path ? "secondary" : "ghost"} className="h-auto w-full justify-start whitespace-normal text-left break-all aria-pressed:bg-[var(--yolu-selected)] aria-pressed:text-primary" data-change-file={reference.path} aria-pressed={selected === reference.path} onClick={() => choose(reference.path)}><FileTypeIcon path={reference.path} /><span>{reference.path}</span></Button>}<DirectoryTree key={refresh} selected={selected} choose={choose} request={request} endpoint={`${filesEndpoint}?${query}`} environment={environment} /></> : listing ? <p role="status">{uiText("正在读取改动文件…")}</p> : <div className="changes-file-list">{visible.length ? visible.map(file => <Button type="button" key={file.path} variant={file.path === selected ? "secondary" : "ghost"} className="h-auto w-full justify-start whitespace-normal text-left break-all aria-pressed:bg-[var(--yolu-selected)] aria-pressed:text-primary" data-change-file={file.path} aria-pressed={file.path === selected} onClick={() => choose(file.path)}><FileTypeIcon path={file.path} /><code className="shrink-0 browser-change-status" data-status={file.untracked || file.index === "A" ? "added" : file.index === "D" || file.working === "D" ? "deleted" : "modified"}>{file.untracked ? "??" : `${file.index}${file.working}`}</code><span>{file.previous ? `${file.previous} → ` : ""}{file.path}</span></Button>) : <p className="quiet">{uiText("此区域没有改动。")}</p>}</div>}
-    </nav>}><div className="min-w-0 browser-content"><p id={`${idPrefix}Truncated`} role="status" hidden={!preview?.truncated}>{uiText("差异超过 256 KiB，已显示部分纯文本；请在 IDE 中查看完整内容。")}</p>
-      {selected && <p className="file-preview-path" title={preview?.path || selected}>{preview?.path || selected}</p>}
-      {preview ? preview.format === "image" ? <ImagePreview key={selected + refresh} preview={preview} id={`${idPrefix}Text`} /> : <Preview preview={preview} split={split} id={`${idPrefix}Text`} /> : <div id={`${idPrefix}Text`} className="changes-text" role="status">{loading ? uiText("正在读取文件…") : previewError ? uiText("无法预览此文件，请在 IDE 中打开。") : mode === "all" ? uiText("选择文件查看内容。") : uiText("选择修改文件查看差异。")}</div>}
+    <FileSplit tree={tree}><div className="min-w-0 browser-content"><p id={`${idPrefix}Truncated`} role="status" hidden={!preview?.truncated}>{uiText("差异超过 256 KiB，已显示部分纯文本；请在 IDE 中查看完整内容。")}</p>
+      {preview ? <FileContent key={JSON.stringify([preview.name, preview.line])} preview={preview} split={split} id={`${idPrefix}Text`} /> : <>
+        {selected && <div className="file-preview-header"><p className="file-preview-path" title={selected}>{selected}</p></div>}
+        <div id={`${idPrefix}Text`} className="changes-text" role="status">{loading ? uiText("正在读取文件…") : previewError ? uiText("无法预览此文件，请在 IDE 中打开。") : mode === "all" ? uiText("选择文件查看内容。") : uiText("选择修改文件查看差异。")}</div>
+      </>}
     </div></FileSplit><p id={`${idPrefix}Error`} role="alert" hidden={!error}>{error}</p>
   </div>
 }
