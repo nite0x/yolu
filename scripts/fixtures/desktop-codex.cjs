@@ -45,7 +45,7 @@ function protocol(fixtureFile) {
       case 'account/rateLimits/read': result = { rateLimits: null }; break;
       case 'thread/list': {
         const directories = Array.isArray(params.cwd) ? params.cwd : params.cwd ? [params.cwd] : [];
-        result = { data: data.sessions.filter(s => !directories.length || directories.includes(s.cwd)), nextCursor: null };
+        result = { data: data.sessions.filter(s => !!s.archived === !!params.archived && (!directories.length || directories.includes(s.cwd))), nextCursor: null };
         break;
       }
       case 'thread/start': {

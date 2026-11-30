@@ -44,10 +44,20 @@ const layoutOptions = {
   minify: true, legalComments: 'linked',
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
 };
+const searchOptions = {
+  absWorkingDir: fileURLToPath(new URL('../', import.meta.url)),
+  entryPoints: ['frontend/app/shell/search.tsx'], outfile: 'web/ui/search/search.js',
+  bundle: true, format: 'esm', target: ['es2022'], jsx: 'automatic',
+  minify: true, legalComments: 'linked',
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+};
 if (watch) {
+  const search = await context(searchOptions);
+  await search.watch();
   const layout = await context(layoutOptions);
   await layout.watch();
 } else {
+  await buildModule(searchOptions);
   await buildModule(layoutOptions);
 }
 

@@ -6,12 +6,12 @@ import type {Snapshot, ChatOptions} from '../frontend/features/conversations/run
 
 const session = {id:'saved',name:'Saved conversation',cwd:'/workspace'};
 const entry = {id:'saved-message',turn_id:'turn',kind:'assistant',text:'Keep saved output'};
-function fixture(request: ChatOptions['request']) {
+function fixture(request: ChatOptions['request'], anchor?: string) {
   const controller = new ChatController({session,environment:'local',request,stream:async()=>{throw new Error('unused');},created(){},close(){}});
   let state: Snapshot = {...controller.getSnapshot(),entries:[entry],draft:'Unsent task',cursor:'older'};
   const lifecycle = {connected:true,visible:true,generation:1,revision:0,sessionRevision:0};
   let missing = 0;
-  const loader = createHistoryLoader({request,base:()=>'/api/sessions/saved',snapshot:()=>state,lifecycle:()=>({...lifecycle}),readOnly:()=>false,
+  const loader = createHistoryLoader({request,base:()=>'/api/sessions/saved',snapshot:()=>state,lifecycle:()=>({...lifecycle}),readOnly:()=>false,anchor:()=>anchor,
     update:patch=>{state={...state,...patch};},loaded(){},missing(){missing++;},synchronized(){}});
   return {loader,lifecycle,state:()=>state,missing:()=>missing};
 }
@@ -41,6 +41,22 @@ test('failed pagination retries its original cursor, retains messages and clears
   assert.equal(h.state().historyErrorCode,undefined);
   assert.equal(h.state().entries.length,2);
   assert.equal(h.state().cursor,null);
+});
+
+test('search navigation loads older pages until the matching message is available', async () => {
+  const paths: string[] = [];
+  const target = {id:'old-message',turn_id:'old-turn',kind:'user',text:'权限设计'};
+  const h = fixture(async path => {
+    paths.push(path);
+    return (paths.length === 1
+      ? {session,entries:[entry],next_cursor:'search-page',has_user_message:true}
+      : {session,entries:[target],next_cursor:'even-older',has_user_message:true}) as any;
+  }, JSON.stringify([target.turn_id,target.id]));
+  await h.loader.load();
+  assert.equal(paths.length,2);
+  assert(paths[1].endsWith('?cursor=search-page'));
+  assert(h.state().entries.some(message=>message.id===target.id));
+  assert.equal(h.state().draft,'Unsent task');
 });
 
 test('provider lookup failures do not remove a conversation or allow stale errors after disconnect', async () => {

@@ -17,6 +17,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings/conversation-defaults", s.ConversationPreferencesHandler)
 	mux.HandleFunc("GET /api/sessions", s.SessionsHandler)
 	mux.HandleFunc("GET /api/sessions/search", s.SearchSessionsHandler)
+	mux.HandleFunc("GET /api/sessions/search/messages", s.SearchMessagesHandler)
+	mux.HandleFunc("GET /api/sessions/search/resources", s.SearchResourcesHandler)
 	mux.HandleFunc("GET /api/sessions/{session}/image", s.SessionImageHandler)
 	mux.HandleFunc("GET /session-visualization/{session}", s.visualizationFrame)
 	mux.HandleFunc("GET /api/sessions/{session}/file", s.SessionFileHandler)

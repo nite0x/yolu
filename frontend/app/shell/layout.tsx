@@ -23,7 +23,7 @@ import {createInitialRightPanelState, createRightPanelStore} from "@/app/right-p
 import {DEFAULT_RIGHT_PANEL_WIDTH, MAX_RIGHT_PANEL_WIDTH, MIN_RIGHT_PANEL_WIDTH} from "@/app/right-panel/types"
 
 export { setupSplitResize }
-export { createGlobalSearch } from "./search"
+export { createGlobalSearch } from "./search-loader"
 
 const roots = new WeakMap<HTMLElement, Root>()
 const destinations = [

@@ -50,7 +50,7 @@ func testApp(t *testing.T) *App {
 	a.openTitleLive = func(context.Context) (codex.LiveClient, error) {
 		return nil, fmt.Errorf("title generation is mocked in tests")
 	}
-	t.Cleanup(func() { a.CloseChats(); a.CloseBridges(); a.Projects.Close(); a.Execution.Close() })
+	t.Cleanup(func() { a.Service.Close(); a.Projects.Close(); a.Execution.Close() })
 	return a
 }
 

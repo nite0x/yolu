@@ -21,6 +21,7 @@ export function createHistoryLoader(options: {
   snapshot: () => Snapshot;
   lifecycle: () => Lifecycle;
   readOnly: () => boolean;
+  anchor?: () => string | undefined;
   update: (patch: Partial<Snapshot>) => void;
   loaded: (session: Session) => void;
   missing?: (sessionId: string) => void;
@@ -44,7 +45,7 @@ export function createHistoryLoader(options: {
         if (cursor && page.next_cursor === cursor) throw new Error(uiText("历史分页游标重复"));
         let fresh = page.entries;
         const cursors = new Set<string>();
-        while (!older && page.next_cursor && (savedKeys.size > 0 && !fresh.some(e => savedKeys.has(entryKey(e))) || !options.readOnly() && page.has_user_message === false && !fresh.some(e => e.kind === "user"))) {
+        while (!older && page.next_cursor && (options.anchor?.() && !fresh.some(e => entryKey(e) === options.anchor?.()) || savedKeys.size > 0 && !fresh.some(e => savedKeys.has(entryKey(e))) || !options.readOnly() && page.has_user_message === false && !fresh.some(e => e.kind === "user"))) {
           if (cursors.has(page.next_cursor)) throw new Error(uiText("历史分页游标重复"));
           cursors.add(page.next_cursor);
           page = await options.request<History>(`${options.base()}/history?cursor=${encodeURIComponent(page.next_cursor)}`, {signal: observed.signal});

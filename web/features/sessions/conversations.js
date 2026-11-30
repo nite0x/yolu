@@ -733,6 +733,7 @@ function showConversationSelection() {
   const chooseDraftDirectories = view.creating && !view.creatingYoluAssistant;
   const bindings = chooseDraftDirectories ? view.creationBindings?.[environment] : undefined;
   openSessionHistoryPanel(session?.id || null, {
+    historyAnchor: view.historyAnchor,
     session, environment, overview: conversationOverview(environment), browserTarget: targetKey, focusComposer:!!view.focusComposer,
     target: bindings?.length ? {...view.target, bindings} : view.target,
     draftTarget: view.creating ? view.draftTarget : undefined,
@@ -766,6 +767,7 @@ function showConversationSelection() {
     }
   });
   view.draftExecution = undefined;
+  view.historyAnchor = undefined;
   view.focusComposer = false;
   // Background selection after filtering must not pull focus out of the controls.
   if (focusedControl?.isConnected && !focusedControl.closest('[hidden]') && (!focusedControl.closest('details:not([open])') || focusedControl.matches('summary'))) focusedControl.focus({preventScroll:true});

@@ -52,8 +52,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   });
   const searchToken = document.querySelector('meta[name="csrf-token"]').content;
   const search = window.WorkHubLayout.createGlobalSearch(document.getElementById('globalSearch'), {
-    async read(path, environment) {
-      const response = await window.WorkHubApp.read(path, {headers: {'Content-Type':'application/json', 'X-CSRF-Token':searchToken, 'X-Environment-ID':environment}});
+    async read(path, environment, options = {}) {
+      const response = await window.WorkHubApp.read(path, {...options, headers: {'Content-Type':'application/json', 'X-CSRF-Token':searchToken, 'X-Environment-ID':environment}});
       if (!response.ok) throw new Error(String(response.status));
       return response.json();
     },
@@ -1430,6 +1430,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     return true;
   }
 
+  function restoreSearchAnchor(page, clean) {
+    if (!page || !clean.conversation?.historyAnchor) return;
+    page.snapshot = {...page.snapshot, conversation: {...page.snapshot.conversation, ...clean.conversation}};
+    if (page.ready) send(page, 'workhub:page-restore', {snapshot: page.snapshot, active: true});
+  }
+
   function openStandaloneConversation(clean) {
     const key = identity(clean);
     const layout = store.getLayout();
@@ -1445,6 +1451,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       store.activateStandalone(contentForSnapshot(clean, nextPaneId), nextPaneId);
       schedulePersist();
       update();
+      restoreSearchAnchor(panePages.get(nextPaneId), clean);
       panePages.get(nextPaneId)?.frame.focus?.();
       return;
     }
@@ -1454,6 +1461,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       store.activateStandalone(contentForSnapshot(clean, retainedId), retainedId);
       schedulePersist();
       update();
+      restoreSearchAnchor(panePages.get(retainedId), clean);
       panePages.get(retainedId)?.frame.focus?.();
       return;
     }
@@ -1489,6 +1497,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       store.focus(existingActiveId);
       schedulePersist();
       update();
+      restoreSearchAnchor(panePages.get(existingActiveId), clean);
       panePages.get(existingActiveId)?.frame.focus();
       return;
     }
@@ -1526,6 +1535,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
         store.activateGroup(groupMatch.groupId, groupMatch.paneId);
         schedulePersist();
         update();
+        restoreSearchAnchor(panePages.get(groupMatch.paneId), clean);
         panePages.get(groupMatch.paneId)?.frame.focus?.();
         return;
       }
