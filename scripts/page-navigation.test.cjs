@@ -442,6 +442,44 @@ test('narrow navigation uses the retained navigator and dismisses on chat select
   assert.equal(button.getAttribute('aria-expanded'),'false');
 });
 
+for (const width of [1800, 760]) test(`sidebar collapse retains navigation, readers and saved list width (${width}px)`, t => {
+  const h = harness(t, '#/sessions', {desktop:true, width});
+  open(h, conversation('retained'));
+  const nav = h.nav(), reader = visible(h)[0];
+  const originalWidth = h.w.document.body.style.getPropertyValue('--workspace-conversation-list-width');
+  if (width > 760) {
+    assert.equal(nav.parentElement.hidden, false);
+    h.chrome.at(-1).props.toggleSidebar();
+    assert.equal(h.w.localStorage.getItem('workhub:sidebar-collapsed:v1'), 'true');
+  }
+  assert.equal(h.chrome.at(-1).props.sidebarExpanded, false);
+  assert.equal(nav.parentElement.hidden, true);
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '44px');
+  assert.equal(h.w.document.querySelector('.workspace-shared-list-resize').hidden, true);
+  assert(reader.isConnected && !reader.hidden);
+  h.chrome.at(-1).props.toggleSidebar();
+  assert.equal(h.chrome.at(-1).props.sidebarExpanded, true);
+  assert.equal(nav.parentElement.hidden, false);
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-conversation-list-width'), originalWidth);
+  assert.equal(h.nav(), nav);
+  assert(reader.isConnected && !reader.hidden);
+});
+
+test('macOS reserves its native buttons when the sidebar narrows or collapses', t => {
+  const h = harness(t, '#/sessions', {desktop:true});
+  h.w.document.documentElement.setAttribute('data-workhub-platform', 'macos');
+  const list = h.splitters.find(options => options.handle.className === 'workspace-shared-list-resize');
+  list.resize(240);
+  list.commit();
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '72px');
+  h.chrome.at(-1).props.toggleSidebar();
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '84px');
+  h.chrome.at(-1).props.toggleSidebar();
+  list.resize(280);
+  list.commit();
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '36px');
+});
+
 test('removed global assistant cannot open a panel through links, messages or its former shortcut', t => {
   const h = harness(t, '#/assistant', {desktop:true});
   assert.equal(h.w.document.getElementById('workspaceAssistant'), null);

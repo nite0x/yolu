@@ -1,101 +1,85 @@
-html[data-workhub-desktop] {
-  --workspace-window-header-height: 36px;
-}
-
-/* Both entry points use the application layout. Native title bars are added
-   by the desktop host, which supplies data-workhub-platform separately. */
-html[data-workhub-desktop]:not([data-workhub-platform]) {
-  --workspace-window-header-height: 40px;
-}
-
-html[data-workhub-platform=windows] {
-  --workspace-window-header-height: 32px;
-}
-
+/* Only startup/error pages retain a window-wide native fallback. Product
+   navigation is a fixed toolbar belonging to the shared sidebar. */
+html[data-workhub-desktop] { --workspace-window-header-height: 36px; }
+html[data-workspace-sidebar-chrome] { --workspace-window-header-height: 0px; }
 html[data-workhub-desktop] .workhub-window-drag {
   position: fixed;
   inset: 0 0 auto;
-  height: var(--workspace-window-header-height,36px);
+  height: 36px;
   z-index: 18;
   user-select: none;
-  background: var(--yolu-subtle,#f3f5fa);
+  background: var(--yolu-rail-canvas,var(--yolu-subtle));
 }
-
-html[data-workhub-desktop] .workhub-window-controls {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+html[data-workhub-desktop] .workhub-window-controls { height: 100%; }
+html[data-workspace-sidebar-chrome] .workhub-window-drag {
+  right: auto;
+  width: var(--workspace-sidebar-toolbar-width,280px);
+  height: var(--workspace-sidebar-toolbar-height,36px);
+  container-type: inline-size;
 }
-
-html[data-workhub-desktop] .workhub-window-controls button {
-  pointer-events: auto;
+html[data-workspace-sidebar-chrome] body[data-workspace-sidebar-collapsed] .workhub-window-drag {
+  bottom: 0;
+  height: auto;
+  border-inline-end: 1px solid var(--yolu-border);
 }
-
 .window-header-row {
   --window-header-icon-size: 14px;
-  --window-search-reserve: 650px;
-  --window-search-width: clamp(140px, calc(100vw - var(--window-search-reserve)), 360px);
-  display: grid;
-  grid-template-columns: minmax(max-content,1fr) minmax(28px,var(--window-search-width)) minmax(max-content,1fr);
-  align-items: center;
-  gap: 12px;
+  padding: 0 6px;
   height: 100%;
-  padding-inline: 9px 10px;
 }
-
-html[data-workhub-platform=macos] .window-header-row { --window-search-reserve: 820px; }
-html[data-workhub-platform=macos] .window-header-leading { padding-inline-start: 81px; }
-
-.window-header-start, .window-header-leading, .window-destinations, .window-history, .window-conversation-actions {
+.window-header-leading, .window-destinations, .window-conversation-actions {
   display: flex;
   align-items: center;
+  gap: 2px;
+}
+.window-header-leading { height: 36px; }
+html[data-workhub-platform=macos] .window-header-leading { padding-inline-start: 76px; }
+.workhub-window-drag[data-wrapped] .window-header-leading { padding-inline-start: 0; padding-top: 36px; height: 72px; }
+.window-conversation-actions { margin-inline-start: auto; }
+.window-utility-button {
+  display: inline-flex;
   flex: none;
-}
-
-.window-header-start { justify-content: space-between; gap: 8px; }
-.window-header-leading { gap: 10px; }
-.window-destinations, .window-history, .window-conversation-actions { gap: 2px; }
-.window-conversation-actions { position: relative; padding-inline-start: 8px; }
-.window-conversation-actions::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  width: 1px;
-  height: 16px;
-  background: var(--yolu-border-strong);
-}
-
-.workhub-window-controls > .window-app-menu {
-  position: absolute;
-  inset-inline-start: 9px;
-  top: calc((var(--workspace-window-header-height,32px) - 28px) / 2);
-  font-size: 18px;
-}
-
-.window-search-trigger {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 28px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--yolu-border);
-  border-radius: var(--yolu-chip-radius);
-  background: var(--yolu-surface);
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--yolu-chip-radius,8px);
+  background: transparent;
   color: var(--yolu-muted-ink);
+  font: inherit;
+}
+.window-utility-button svg { width: var(--window-header-icon-size,14px); height: var(--window-header-icon-size,14px); }
+.window-utility-button:hover { background: var(--yolu-hover); color: var(--yolu-foreground); }
+.window-utility-button[aria-current=page] { background: var(--yolu-selected); color: var(--yolu-primary-ink); }
+.window-utility-button:disabled { opacity: .45; cursor: default; }
+.window-utility-button:focus-visible { outline: 2px solid var(--yolu-ring); outline-offset: -2px; }
+.window-header-tooltip {
+  z-index: 40;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--yolu-foreground);
+  color: var(--yolu-surface);
+  box-shadow: var(--yolu-elevation-sm);
   font-size: var(--yolu-font-size-label);
-  text-align: start;
 }
-.window-search-trigger:hover { background: var(--yolu-hover); color: var(--yolu-foreground); }
-.window-search-trigger svg { width: var(--window-header-icon-size); height: var(--window-header-icon-size); flex: none; }
-.window-search-trigger > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.window-search-trigger kbd { margin-inline-start: auto; font: inherit; white-space: nowrap; }
-
-html[data-workhub-platform=windows] .workhub-window-controls {
-  right: 138px;
+body[data-workspace-sidebar-collapsed] .window-header-leading,
+body[data-workspace-sidebar-collapsed] .window-destinations,
+body[data-workspace-sidebar-collapsed] .window-conversation-actions { flex-direction: column; }
+body[data-workspace-sidebar-collapsed] .window-header-leading { height: auto; padding: 4px 0; gap: 8px; }
+html[data-workhub-platform=macos] body[data-workspace-sidebar-collapsed] .window-header-leading { padding-top: 40px; }
+body[data-workspace-sidebar-collapsed] .window-conversation-actions { margin: 0; }
+body[data-workspace-sidebar-collapsed] .window-destinations { gap: 6px; }
+/* Windows keeps its system controls at the native top-right position, apart
+   from the sidebar's product navigation. */
+html[data-workspace-sidebar-chrome] .workhub-window-actions {
+  position: fixed;
+  height: 32px;
+  z-index: 20;
+  background: var(--yolu-surface);
 }
-
+.workhub-window-controls > .window-app-menu { position: absolute; left: 9px; top: 2px; }
 .workhub-window-actions {
   position: absolute;
   top: 0;
@@ -122,7 +106,7 @@ html[data-workhub-platform=windows] .workhub-window-controls {
   background: var(--yolu-rail-selected,#e2e6ed);
 }
 
-.workhub-window-action:focus-visible,.window-search-trigger:focus-visible {
+.workhub-window-action:focus-visible {
   outline: 2px solid var(--yolu-ring,#818cf8);
   outline-offset: -2px;
 }
@@ -185,66 +169,7 @@ html[data-workhub-platform=windows] .workhub-window-controls {
   transform: rotate(-45deg);
 }
 
-/* Application utilities live above every page and the shared navigator. */
-.window-utilities { position: relative; grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 6px; }
-.window-utility-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 6px; border: 0; border-radius: var(--yolu-chip-radius,8px); background: transparent; color: var(--yolu-muted-ink); font: inherit; font-size: var(--yolu-font-size-label); white-space: nowrap; }
-.window-utility-button svg { width: var(--window-header-icon-size, 14px); height: var(--window-header-icon-size, 14px); flex: none; }
-.window-utility-button:hover { background: var(--yolu-hover); color: var(--yolu-foreground); }
-.window-utility-button[aria-current=page],.window-utility-button[data-open] { background: var(--yolu-selected); color: var(--yolu-primary-ink); }
-.window-right-panel-count { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
-.window-utility-button:is(:disabled,[aria-disabled=true]) { opacity: .45; cursor: default; }
-.window-utility-button:focus-visible,.window-utilities .codex-quota-trigger:focus-visible { outline: 2px solid var(--yolu-ring); outline-offset: -2px; }
-.window-utilities .codex-quota-trigger { width: auto; min-height: 0; height: 28px; gap: 5px; padding: 0 7px; font-size: 11px; }
-.window-utilities .codex-quota-trigger > svg { width: var(--window-header-icon-size); height: var(--window-header-icon-size); }
-.window-utilities .codex-quota-copy { flex: none; flex-wrap: nowrap; }
-.window-utilities .codex-quota-chevron { display: none; }
-.window-utilities .codex-quota-summary { margin: 0; white-space: nowrap; }
-.window-header-tooltip, .window-refresh-status:not(:empty) {
-  border: 1px solid var(--yolu-border);
-  box-shadow: var(--yolu-elevation-float);
-}
-.window-header-tooltip {
-  /* The shared tooltip renders outside the title bar's theme scope. */
-  --primary: var(--yolu-surface);
-  --primary-foreground: var(--yolu-foreground);
-  --radius: calc(var(--yolu-chip-radius) + 2px);
-}
-.window-refresh-status:not(:empty) {
-  padding: 5px 8px;
-  border-radius: var(--yolu-chip-radius);
-  background: var(--yolu-surface);
-  color: var(--yolu-foreground);
-  font: 500 var(--yolu-font-size-label)/1.35 var(--font-sans, sans-serif);
-}
-.window-refresh-status {
-  position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + 6px);
-  white-space: nowrap;
-  pointer-events: none;
-}
-.window-refresh-status[data-result=failed] { color: var(--yolu-warning); }
-.window-header-start .window-utility-button { width: 32px; min-width: 32px; height: 32px; padding: 0; }
-@media (max-width: 700px) {
-  .window-header-row { --window-search-width: 28px; }
-  .window-search-trigger { padding: 0; justify-content: center; }
-  .window-search-trigger :is(span,kbd) { display: none; }
-}
-@media (max-width: 520px) {
-  .window-utilities .codex-quota-trigger { min-width: 28px; padding: 0 5px; }
-  .window-utilities .codex-quota-copy { display: none; }
-}
-@media (max-width: 420px) {
-  .window-header-row { gap: 2px; padding-inline: 2px; }
-  .window-header-start, .window-header-leading { gap: 3px; }
-  .window-destinations, .window-history, .window-conversation-actions, .window-utilities { gap: 1px; }
-  .window-conversation-actions { padding-inline-start: 4px; }
-  .window-header-start .window-utility-button { width: 26px; min-width: 26px; }
-}
+
 @media (pointer: coarse) {
-  html[data-workhub-desktop]:not([data-workhub-platform]) { --workspace-window-header-height: 48px; }
-  .window-header-row :is(.window-utility-button,.window-search-trigger,.codex-quota-trigger) { height: 44px; }
-}
-@media (pointer: coarse) and (min-width: 480px) {
-  .window-destinations .window-utility-button { width: 44px; }
+  body[data-workspace-sidebar-collapsed] .window-utility-button { width: 32px; height: 44px; }
 }

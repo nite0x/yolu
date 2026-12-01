@@ -113,53 +113,49 @@ test('Windows mounts right-side controls and a native menu on startup pages', as
   } finally {dom.window.close();}
 });
 
-test('the production React header replaces the Windows fallback and opens the native menu with readiness', () => {
+test('the shared sidebar toolbar removes utilities while retaining destinations, creation and native controls', () => {
   const {dom,doc,requests} = setup('windows');
   try {
     dom.window.eval(readFileSync('web/ui/page-layout.js', 'utf8') + '\nwindow.WorkHubLayout = WorkHubLayout;');
     const controls = doc.getElementById('workhubWindowControls');
     const actions = doc.querySelector('.workhub-window-actions');
-    const navigated = [];
-    const drafts = [];
-    const render = ready => dom.window.WorkHubLayout.renderChrome(controls, {
-      ready, activeView:'projects', navigate:view => navigated.push(view),
-      canCreateConversation:ready, canSplitConversation:ready, createConversation:placement => drafts.push(placement),
-      search:() => {},
-      appMenu:trigger => dom.window.WorkHubDesktopWindow.showMenu(ready, trigger),
+    const navigated = [], drafts = [], toggles = [];
+    const render = expanded => dom.window.WorkHubLayout.renderChrome(controls, {
+      ready:true, activeView:'projects', navigate:view => navigated.push(view),
+      canCreateConversation:true, createConversation:placement => drafts.push(placement),
+      sidebarExpanded:expanded, toggleSidebar:() => toggles.push(!expanded),
+      search:() => {}, refresh:async () => 'updated', toggleRightPanel:() => {},
+      appMenu:trigger => dom.window.WorkHubDesktopWindow.showMenu(true, trigger),
     });
-    render(false);
-    doc.querySelector('.window-app-menu').click();
-    assert.equal(requests.at(-1).args.ready, false);
     render(true);
-    const trigger = doc.querySelector('.window-utilities .window-app-menu');
-    trigger.getBoundingClientRect = () => ({left:720,bottom:30});
-    trigger.click();
-    assert.deepEqual({...requests.at(-1).args}, {ready:true,x:720,y:30});
-    assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
-    const before = requests.length;
-    trigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key:'ArrowDown',bubbles:true}));
-    assert.equal(requests.length, before + 1);
-    assert.equal(requests.at(-1).command, 'show_app_menu');
-    assert.equal(doc.querySelectorAll('.window-app-menu').length, 1);
+    assert.equal(doc.querySelector('.window-app-menu'), null);
+    assert.equal(doc.querySelector('.window-history'), null);
+    assert.equal(doc.querySelector('.window-search-trigger'), null);
+    assert.equal(doc.querySelector('.window-utilities'), null);
+    assert.equal(doc.querySelector('.codex-quota-trigger'), null);
     assert.equal(controls.querySelector('img[src="/yolu.svg"]'), null);
-    assert.equal(controls.querySelector('button').dataset.view, 'sessions');
-    const navigation = controls.querySelector('.window-header-leading').firstElementChild;
+    const navigation = controls.querySelector('.window-destinations');
     const destinations = [...navigation.querySelectorAll('button')];
-    const creation = doc.querySelector('.window-conversation-actions');
-    assert.equal(navigation.nextElementSibling,creation);
-    const history = doc.querySelector('.window-history');
-    assert.equal(creation.parentElement.nextElementSibling,history);
-    assert.equal(history.parentElement.nextElementSibling,doc.querySelector('.window-search-trigger'));
-    assert.deepEqual([...creation.querySelectorAll('button')].map(button => button.getAttribute('aria-label')),['新建对话']);
-    for (const button of creation.querySelectorAll('button')) button.click();
-    assert.deepEqual(drafts,['current']);
     assert.deepEqual(destinations.map(button => button.dataset.view), ['sessions','projects','issues','settings']);
     assert(destinations.every(button => button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent));
     assert.equal(navigation.querySelector('[aria-current="page"]').dataset.view, 'projects');
     destinations[2].click();
     assert.deepEqual(navigated, ['issues']);
+    doc.querySelector('.window-conversation-actions button').click();
+    assert.deepEqual(drafts,['current']);
+    const toggle = doc.querySelector('.window-sidebar-toggle');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    toggle.click();
+    render(false);
+    assert.equal(doc.querySelector('.window-sidebar-toggle').getAttribute('aria-label'), '展开侧栏');
+    doc.querySelector('.window-sidebar-toggle').click();
+    assert.deepEqual(toggles,[false,true]);
     assert.equal(doc.querySelector('.workhub-window-actions'), actions);
     assert.equal(actions.children.length, 3);
+    // The native menu capability remains callable without a toolbar entry.
+    dom.window.WorkHubDesktopWindow.showMenu(true);
+    assert.equal(requests.at(-1).command, 'show_app_menu');
+    assert.equal(requests.at(-1).args.ready, true);
   } finally {dom.window.close();}
 });
 

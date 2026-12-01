@@ -29,8 +29,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const protocol = window.WorkHubBrowser;
   window.WorkHubApp = protocol.createRequestCache((path, options) => fetch(path, options));
 
-  // Browser and desktop use the same top bar. Native initialization reuses
-  // these containers and adds only operating-system window controls.
+  // Browser and desktop share a sidebar toolbar. Native initialization reuses
+  // its containers and adds only operating-system window controls.
+  const sidebarStorageKey = 'workhub:sidebar-collapsed:v1';
+  let sidebarCollapsed = false;
+  try { sidebarCollapsed = localStorage.getItem(sidebarStorageKey) === 'true'; } catch {}
   let header = document.querySelector('.workhub-window-drag');
   if (!header) {
     header = document.createElement('header');
@@ -44,11 +47,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     controls.className = 'workhub-window-controls shadcn-scope';
     header.append(controls);
   }
+  document.documentElement.setAttribute('data-workspace-sidebar-chrome', '');
   const pages = document.getElementById('workspacePages');
   const navigationToggle = document.getElementById('workspaceNavigationToggle');
   navigationToggle.addEventListener('click', () => {
-    compactNavigationOpen = !compactNavigationOpen;
-    renderLayout();
+    toggleSidebar();
   });
   const searchToken = document.querySelector('meta[name="csrf-token"]').content;
   const search = window.WorkHubLayout.createGlobalSearch(document.getElementById('globalSearch'), {
@@ -133,7 +136,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   let rightPanelLiveWidth = rightPanelStore.getState().width;
   let rightPanelResizeWired = false;
   const rightPanelBounds = () => {
-    const leftReserve = sharedLayout() ? renderedConversationListWidth() : 0;
+    const leftReserve = navigationWidth();
     const max = Math.max(rightPanelEngine.minWidth, Math.min(rightPanelEngine.maxWidth, innerWidth - leftReserve - 360));
     return {min: rightPanelEngine.minWidth, max};
   };
@@ -208,21 +211,31 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   }
 
   const sharedLayout = () => innerWidth > 760;
+  const sidebarExpanded = () => sharedLayout() ? !sidebarCollapsed : compactNavigationOpen;
+  const navigationRailWidth = () => document.documentElement.getAttribute('data-workhub-platform') === 'macos' ? 84 : 44;
+  const navigationWidth = () => sharedLayout() && !sidebarCollapsed ? renderedConversationListWidth() : navigationRailWidth();
+  function toggleSidebar() {
+    if (sharedLayout()) {
+      sidebarCollapsed = !sidebarCollapsed;
+      try { localStorage.setItem(sidebarStorageKey, String(sidebarCollapsed)); } catch {}
+    } else compactNavigationOpen = !compactNavigationOpen;
+    renderLayout();
+  }
   const conversationListBounds = () => sharedListWidth?.bounds() ?? {min:220, max:Math.max(220, Math.min(520, innerWidth - 360))};
   const renderedConversationListWidth = () => sharedListWidth?.current() ?? conversationListWidth;
   function rightPanelOverlay() {
     const st = rightPanelStore.getState();
     if (!st.open) return false;
     if (st.displayMode === 'focus') return true;
-    const leftReserve = sharedLayout() ? renderedConversationListWidth() : 0;
+    const leftReserve = navigationWidth();
     return innerWidth - leftReserve - st.width < 360;
   }
   function layoutViewport() {
     const box = pages.getBoundingClientRect?.();
     const st = rightPanelStore.getState();
     const rightReserve = st.open && !rightPanelOverlay() ? st.width : 0;
-    const fallbackWidth = Math.max(0, innerWidth - (sharedLayout() ? renderedConversationListWidth() : 0) - rightReserve);
-    const fallbackHeight = Math.max(0, (typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 900) - (desktop ? 36 : 0));
+    const fallbackWidth = Math.max(0, innerWidth - navigationWidth() - rightReserve);
+    const fallbackHeight = Math.max(0, (typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 900));
     return {
       width: box && box.width > 0 ? box.width : fallbackWidth,
       height: box && box.height > 0 ? box.height : fallbackHeight,
@@ -494,6 +507,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const rpState = rightPanelStore.getState();
     if (controls) window.WorkHubLayout.renderChrome(controls, {
       ready,
+      sidebarExpanded: sidebarExpanded(),
+      toggleSidebar,
       activeView,
       canGoBack: visitIndex > 0,
       canGoForward: visitIndex < visits.length - 1,
@@ -632,6 +647,20 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
   }
 
+  function syncNativeWindowInsets() {
+    const nativeActions = document.documentElement.getAttribute('data-workhub-platform') === 'windows';
+    const resourcesOpen = rightPanelStore.getState().open;
+    document.body.toggleAttribute('data-workspace-native-actions', nativeActions);
+    for (const page of [workspace, ...panePages.values()]) {
+      const box = page.frame.getBoundingClientRect();
+      const inset = nativeActions && !resourcesOpen && !page.frame.hidden && box.top < 32
+        ? Math.max(0, Math.min(138, box.right - (innerWidth - 138))) : 0;
+      const root = page.frame.contentDocument?.documentElement;
+      root?.toggleAttribute('data-workspace-native-controls', inset > 0);
+      root?.style.setProperty('--workspace-native-controls-inset', inset + 'px');
+    }
+  }
+
   // Stable callback object so React.memo on LayoutNodeView/SplitContainer/PaneContainer
   // stays effective and SplitContainer's resize effect never tears down mid-drag.
   const paneLayoutHandlers = {
@@ -705,7 +734,17 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   }
 
   function paintConversationListWidth() {
-    const width = renderedConversationListWidth() + 'px';
+    const listWidth = renderedConversationListWidth();
+    const expanded = sidebarExpanded();
+    const mac = document.documentElement.getAttribute('data-workhub-platform') === 'macos';
+    const toolbarWidth = expanded ? Math.min(listWidth, innerWidth) : navigationRailWidth();
+    const toolbarHeight = expanded && mac && toolbarWidth < 270 ? 72 : 36;
+    document.body.style.setProperty('--workspace-navigation-width', navigationWidth() + 'px');
+    document.body.style.setProperty('--workspace-sidebar-toolbar-width', toolbarWidth + 'px');
+    document.body.style.setProperty('--workspace-sidebar-toolbar-height', toolbarHeight + 'px');
+    document.body.toggleAttribute('data-workspace-sidebar-collapsed', !expanded);
+    header.toggleAttribute('data-wrapped', expanded && mac && toolbarWidth < 270);
+    const width = listWidth + 'px';
     document.body.style.setProperty('--workspace-conversation-list-width', width);
     navigation?.frame.contentDocument?.documentElement?.style.setProperty('--workspace-shared-list-width', width);
   }
@@ -973,7 +1012,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       event.preventDefault();
       compactNavigationOpen = false;
       renderLayout();
-      navigationToggle.focus();
+      document.querySelector('.window-sidebar-toggle')?.focus();
       return;
     }
     const frameHasModal = !!event.currentTarget?.querySelector?.('dialog[open]');
@@ -1086,10 +1125,10 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       (!shared || !!navigation?.restored);
     conversationsPresented = conversationsVisible && (conversationsPresented || destinationReady);
 
-    const navVisible = shared || compactNavigationOpen;
+    const navVisible = shared && !sidebarCollapsed || !shared && compactNavigationOpen;
     const splitVisible = conversationsPresented;
-    navigationToggle.setAttribute('aria-expanded', String(!shared && navVisible));
-    navigationToggle.textContent = !shared && navVisible ? uiText("关闭导航") : uiText("打开导航");
+    navigationToggle.setAttribute('aria-expanded', String(navVisible));
+    navigationToggle.textContent = navVisible ? uiText("关闭导航") : uiText("打开导航");
     if (navigation) {
       navigation.wrapper.hidden = !navVisible;
       if (navigation.visible !== navVisible) {
@@ -1097,8 +1136,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
         send(navigation, 'workhub:page-active', {active: navVisible});
       }
     }
-    renderNavigationModal();
     paintConversationListWidth();
+    renderNavigationModal();
     document.body.toggleAttribute('data-workspace-navigation-visible', shared);
     document.body.toggleAttribute('data-workspace-conversations', splitVisible);
 
@@ -1111,6 +1150,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
 
     applyPaneFrameGeometry(view);
+    syncNativeWindowInsets();
 
     const layout = store.getLayout();
     const interaction = store.getInteraction();
@@ -1753,6 +1793,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (!resizePending) resizePending = requestAnimationFrame(() => { resizePending = 0; renderLayout(); });
   });
   window.addEventListener('workhub:desktop-chrome', renderLayout);
+  window.addEventListener('storage', event => {
+    if (event.key !== null && event.key !== sidebarStorageKey) return;
+    try { sidebarCollapsed = localStorage.getItem(sidebarStorageKey) === 'true'; } catch {}
+    renderLayout();
+  });
   window.addEventListener('pagehide', event => {
     persistence.flush();
     if (!event.persisted) persistence.dispose();

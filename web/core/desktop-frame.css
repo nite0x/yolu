@@ -15,8 +15,6 @@ html[data-workhub-desktop] .sidebar {
 }
 html[data-workhub-desktop]:not([data-workspace-conversation]) .sidebar { display: flex; }
 html[data-workhub-desktop] .sidebar :is(.brand,.nav-label,.nav-text,.nav-count,.sidebar-status-copy) { display: none; }
-html[data-workhub-desktop]:not([data-workhub-platform]) .sidebar .brand { display: flex; justify-content: center; padding: 0; margin-bottom: 12px; }
-html[data-workhub-desktop]:not([data-workhub-platform]) .sidebar .brand span { display: none; }
 html[data-workhub-desktop] .sidebar nav { grid-template-columns: 1fr; justify-items: center; margin: 0; gap: var(--yolu-rail-gap); }
 html[data-workhub-desktop] .sidebar nav .nav-item { position: relative; justify-content: center; gap: 0; }
 html:not([data-workspace-page]) #openGlobalSearch,

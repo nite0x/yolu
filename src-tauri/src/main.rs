@@ -301,7 +301,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let builder = builder.decorations(false).visible(false);
             #[cfg(target_os = "macos")]
             let builder = {
-                // Center AppKit's buttons on the 36-point macOS web header.
+                // Keep AppKit's buttons in the sidebar's fixed 36-point control row.
                 builder.title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
                     .traffic_light_position(tauri::LogicalPosition::new(7.0, 16.0))

@@ -441,7 +441,12 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   await page.evaluate(theme => window.YoluTheme.apply(theme), initialTheme);
   await expect(activeHeader).toHaveCSS('background-image', initialGradient);
   await page.getByRole('button', {name:'项目',exact:true}).click();
+  await expect(page.locator('#workspaceRightPanel')).toBeVisible();
   await page.getByRole('button', {name:'对话',exact:true}).click();
+  // Project navigation retains the split group in the resource workspace.
+  // Collapse its tabs to give both conversation readers their full width.
+  await page.getByRole('button', {name:'收起右侧面板',exact:true}).click();
+  await expect(page.locator('iframe.workspace-page:visible')).toHaveCount(2);
   await expect((await pane(first)).locator('textarea.aui-composer-input')).toHaveValue('Keep the first draft');
   // The backend is unchanged while the browser connection disappears.
   const failedSave = page.waitForEvent('requestfailed', {predicate:request => request.method() === 'POST' && request.url().includes('/api/conversation-drafts')});
@@ -506,13 +511,23 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
       await expect(messageSearch).toBeHidden();
       await expect.poll(messageEdge).toEqual(fullHeader);
     }
-    const history = await page.locator('.window-history').boundingBox();
-    const search = await page.locator('.window-search-trigger').boundingBox();
-    assert(history && search);
-    const searchGap = search.x - (history.x + history.width);
-    assert(searchGap >= 0 && searchGap <= 16, `Expected history beside search at ${width}px, got ${searchGap}px`);
+    await expect(page.locator('.window-history,.window-search-trigger,.window-utilities')).toHaveCount(0);
+    const toolbar = await page.locator('.workhub-window-drag').boundingBox();
+    const canvas = await page.locator('#workspacePages').boundingBox();
+    assert(toolbar && canvas);
+    assert.equal(toolbar.x, 0);
+    assert.equal(canvas.y, 0);
+    if (width > 760) {
+      const navigator = await page.locator('.workspace-shared-navigation').boundingBox();
+      assert(navigator && toolbar.width <= navigator.width);
+      assert.equal(navigator.y, toolbar.y + toolbar.height);
+    } else {
+      await expect(page.locator('.workspace-shared-navigation')).toBeHidden();
+      assert.equal(toolbar.width, 44);
+      assert.equal(canvas.x, toolbar.width);
+    }
     await page.getByRole('button', {name:'项目',exact:true}).click();
-    const projectPage = page.frameLocator('iframe.workspace-page:visible');
+    const projectPage = page.frameLocator('iframe.resource-page-frame:visible');
     await projectPage.getByRole('button', {name:'添加项目',exact:true}).click();
     const dialog = projectPage.locator('#projectDialog');
     await expect(dialog).toBeVisible();
@@ -579,10 +594,9 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   await expect(assistants.locator(`[data-conversation-session="${session.id}"]`)).toBeVisible();
   const assistant = await pane(session.id);
   await assistant.getByRole('link', {name:'Open fixture worktree'}).click();
-  await page.waitForURL(url => url.hash.startsWith(`#/projects/${app.project.id}?`));
-  const details = page.frameLocator('iframe.workspace-page:visible');
+  const details = page.frameLocator('iframe.resource-page-frame:visible');
   await expect(details.locator('#projectDetail')).toBeVisible();
-  await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('directory')).toBe(app.repository);
+  await expect.poll(() => details.locator('body').evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('directory'))).toBe(app.repository);
   const card = details.locator(`[data-directory-path="${app.repository}"]`);
   await expect(card).toBeVisible();
   await expect(card.locator('[data-action="project-directory-toggle"]')).toHaveAttribute('aria-expanded', 'true');
