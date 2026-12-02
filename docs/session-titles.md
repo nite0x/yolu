@@ -6,9 +6,9 @@ This document describes current title behavior. Upgrading does not bulk-rename e
 
 An empty `name` means no formal title. The UI displays a localized unnamed/new-session placeholder without writing that placeholder into the name field. A user can deliberately choose the same text as a manual name; its provenance matters more than its spelling.
 
-For a new session, preserve an existing Codex title first. Otherwise extract an initial title from the first meaningful line of the submitted user text, up to 28 Unicode characters including any ellipsis. Strip common Markdown syntax and link targets; skip fenced code, standalone images, context blocks and bare URLs. This extraction makes no model request.
+New-conversation headers and pane selectors retain their default labels while the user types. Draft text is not used as a live title.
 
-Write the initial title with `thread/name/set` on the creation connection, then save `title_source=initial` after success. If no meaningful text exists, retain the empty name. Initial naming is attempted once and does not block the first turn on failure. An uncertain result is checked through metadata rather than blindly resent.
+For a new Codex session, preserve an existing formal title first. Otherwise leave its name empty while automatic topic naming runs; the UI uses its localized unnamed placeholder. Do not write the submitted input as a title before inference.
 
 After Codex accepts the first input of a Yolu-created session, the backend can attempt one topic-title generation in parallel with the main reply. It uses at most the first 4,000 Unicode characters of that input and an independent ephemeral model conversation, requesting a structured title of at most 28 characters with low reasoning effort. Image-only, code-only or context-only input is skipped; an assistant reply is not used as replacement input.
 
@@ -18,7 +18,7 @@ Title generation consumes an additional model request and has a 30-second deadli
 
 Before writing the generated title, recheck local provenance, timestamps, archive state and Codex's current title. Write only while the title still matches the original expected value; manual or external renames take precedence. Confirmed success is stored as `title_source=generated`. Later turns can proceed while naming is pending.
 
-Failure, timeout or invalid output leaves the existing title and surfaces a notice. An uncertain write asks for a refresh/check. Later sends, refreshes and retried creation requests do not trigger another model naming attempt. Existing historical sessions do not receive generated titles in bulk.
+Failure, timeout or invalid output falls back to the first meaningful line of the submitted text, up to 28 Unicode characters including any ellipsis, and surfaces a notice. Strip common Markdown syntax and link targets; skip fenced code, standalone images, context blocks and bare URLs. Confirmed fallback naming is stored as `title_source=initial`; if the provider cannot be opened, retain the fallback locally. Recheck title ownership before either write, so manual and external names win. Shutdown cancels naming without applying a fallback. An uncertain write keeps the fallback locally until fresh provider metadata can confirm the remote name. Later sends, refreshes and retried creation requests do not trigger another model naming attempt. Existing historical sessions do not receive generated titles in bulk.
 
 Manual renaming writes to Codex first and then saves `title_source=manual`. A session's title does not subsequently track project names or page scopes. Later explicit Codex renames can synchronize through a fresh metadata read.
 
@@ -26,7 +26,7 @@ Manual renaming writes to Codex first and then saves `title_source=manual`. A se
 
 | `title_source` | Meaning |
 | --- | --- |
-| `initial` | Deterministic title extracted from first input |
+| `initial` | Fallback title extracted from first input (also used by providers without topic inference) |
 | `generated` | Topic title generated from first input |
 | `manual` | Explicit rename through Yolu |
 | `codex` | Name read/notified by Codex |

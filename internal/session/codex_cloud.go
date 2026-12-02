@@ -140,6 +140,7 @@ func (a *Service) launchCloudTurn(record model.Session, thread store.CodexCloudS
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	run := &ChatRun{session: record.ID, provider: model.ProviderCodexCloud, cancel: cancel, finished: make(chan struct{})}
 	run.state = ChatState{ID: requestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}, Context: &ChatContext{Cwd: record.Cwd, Model: thread.Model}}
+	run.state.Notice = a.unsupportedInstructionsNotice(ctx)
 	run.cloudInterrupt = func(ctx context.Context, turn string) error {
 		current, _, err := a.openCloudSession(ctx, record.ID)
 		if err != nil {

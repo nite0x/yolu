@@ -78,6 +78,32 @@ test('terminal creation shows its mode, project and working path before the laun
   assert.equal(h.$('#terminalExisting').hidden,true,'empty terminal history does not add another card');
 });
 
+test('unchanged terminal refreshes retain rows and focus while status and binding updates reach actions', async t => {
+  const rows = [{id:'one',name:'Shell',project_id:'app',cwd:'/repo/app',state:'running',attached:false}];
+  const h = await mount(t, {}, [], {intercept:path => path === '/api/terminals' ? {ok:true,json:async()=>structuredClone(rows)} : undefined});
+  const row = h.$('.terminal-row'), attach = row.querySelector('button');
+  attach.focus();
+  const observer = new h.w.MutationObserver(() => {});
+  observer.observe(h.$('#terminalList'), {childList:true,subtree:true});
+  for (let index = 0; index < 5; index++) {
+    h.$('#refreshTerminals').click();
+    for (let tick = 0; tick < 4; tick++) await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(h.$('.terminal-row'), row);
+  assert.equal(h.w.document.activeElement, attach);
+  assert.equal(observer.takeRecords().length, 0);
+  observer.disconnect();
+  Object.assign(rows[0], {state:'exited',exit_code:7,binding_id:'latest-binding',session_id:'latest-session'});
+  h.$('#refreshTerminals').click();
+  for (let tick = 0; tick < 4; tick++) await new Promise(resolve=>setImmediate(resolve));
+  assert.match(h.$('.terminal-row').textContent, /已退出 \(7\)/);
+  assert.match(h.$('.terminal-row').textContent, /移除/);
+  h.$('.terminal-row button').click();
+  const opened = h.messages.findLast(message=>message.type === 'workhub:page-open');
+  assert.equal(opened.snapshot.terminal.bindingID, 'latest-binding');
+  assert.equal(opened.snapshot.terminal.sessionID, 'latest-session');
+});
+
 test('terminal lists available tools and discloses missing commands separately', async t => {
   const profiles = ['shell','codex','claude'].map(id => ({id,name:id,executable:id,args:[],available:id !== 'claude'}));
   const h = await mount(t, {}, [], {profiles});

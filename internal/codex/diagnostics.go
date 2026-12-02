@@ -141,6 +141,11 @@ func diagnose(parent context.Context, openSessions func(context.Context) (Sessio
 		err = daemonCtx.Err()
 	}
 	if err != nil {
+		if daemonCtx.Err() == nil && daemonControlUnavailable(err) {
+			report.DaemonStatus = "stopped"
+			add("daemon", "共享后台", "warning", err.Error(), "首次发送会尝试启动；若启动失败，在此环境运行 codex app-server daemon start 查看原因。")
+			return report
+		}
 		add("daemon", "共享后台", "error", err.Error(), "此功能需要 CLI 支持 app-server daemon。检查 CLI 和托管后台的安装路径，确认安装方式及版本支持此接口。")
 		return report
 	}
@@ -172,6 +177,19 @@ func diagnose(parent context.Context, openSessions func(context.Context) (Sessio
 		add("daemon", "共享后台", "ok", "已连接共享后台并成功读取对话列表", "")
 	}
 	return report
+}
+
+// Some CLI versions fail instead of returning {"status":"stopped"} when
+// the control socket is absent, dangling or no longer has a listener. Match
+// only that connection failure; configuration and permission errors remain errors.
+func daemonControlUnavailable(err error) bool {
+	detail := err.Error()
+	if !strings.Contains(detail, "failed to connect to ") || !strings.Contains(detail, "app-server-control.sock") {
+		return false
+	}
+	return strings.Contains(detail, "No such file or directory (os error 2)") ||
+		strings.Contains(detail, "Connection refused (os error 61)") ||
+		strings.Contains(detail, "Connection refused (os error 111)")
 }
 
 func codexCandidates() []string {

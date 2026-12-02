@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"worktree-hub/internal/agentprompt"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/httpx"
 	"worktree-hub/internal/model"
@@ -24,7 +25,7 @@ func mergeConflictPrompt(ctx context.Context, directory, mergeHead string) (stri
 	if state.Operation != "merge" || mergeHead == "" || state.MergeHead != mergeHead {
 		return "", fmt.Errorf("合并状态已变化，请刷新后重新打开 AI")
 	}
-	return fmt.Sprintf("请完成当前 Git 合并。\n工作目录：%s\n目标分支：%s\n目标 HEAD：%s\n待合入 MERGE_HEAD：%s\n当前未解决冲突文件：\n%s\n\n先读取适用的 AGENTS.md，再核实 git status、HEAD 和 MERGE_HEAD。如果合并目标已变化或已不存在，请停止并说明。理解双方改动意图后解决全部冲突，保留双方需要的功能，按项目要求运行必要检查，仅暂存此次合并涉及的文件并完成合并提交。不要切换分支、重置或丢弃其他修改，不要推送。遇到无法判断的业务选择时向用户询问，完成后报告合并结果与验证情况。", directory, state.Branch, state.Head, state.MergeHead, strings.Join(state.Conflicts, "\n")), nil
+	return fmt.Sprintf(agentprompt.Merge, directory, state.Branch, state.Head, state.MergeHead, strings.Join(state.Conflicts, "\n")), nil
 }
 
 // MergeAIHandler keeps terminal assistance available when in-app runs are disabled.

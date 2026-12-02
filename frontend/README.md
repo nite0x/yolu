@@ -82,7 +82,9 @@ The conversation runtime tracks connection failures separately from operation
 failures: recovered reads clear only the connection error they own, preserving
 failed sends and approval errors for their explicit recovery actions.
 Conversation controllers use an LRU cache targeting eight retained owners per
-reader. Eviction waits for durable draft writes and never discards an active
+reader. Each retained owner also keeps its React Activity view and detached DOM;
+inactive views suspend effects, and only the active view is in the document.
+Eviction releases both the controller and its view, waits for durable draft writes and never discards an active
 owner, an uncertain send/fork, pending approval work or unsent blocking answers.
 Failed writes retain their owner until a later successful retry. Reload checks
 flush every retained draft, including inactive conversations. Pane render

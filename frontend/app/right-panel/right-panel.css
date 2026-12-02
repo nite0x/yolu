@@ -20,25 +20,24 @@
   align-items: stretch;
   justify-content: space-between;
   gap: 4px;
-  min-height: 38px;
-  height: 38px;
+  min-height: var(--yolu-pane-header-height, 36px);
+  height: var(--yolu-pane-header-height, 36px);
   padding-inline: 4px 6px;
   background: var(--yolu-rail-canvas, var(--yolu-subtle, #f3f5f4));
-  border-bottom: 1px solid var(--yolu-border, #e2e8e4);
+  box-shadow: inset 0 -1px var(--yolu-border, #e2e8e4);
   flex: none;
   user-select: none;
 }
 
 .right-panel-tabs {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 2px;
   flex: 1;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding-top: 4px;
 }
 
 .right-panel-tabs::-webkit-scrollbar {
@@ -52,26 +51,38 @@
   flex: 0 1 auto;
   min-width: 84px;
   max-width: 220px;
-  height: 33px;
-  border-radius: 7px 7px 0 0;
-  border: 1px solid transparent;
-  border-bottom: 0;
+  isolation: isolate;
   color: var(--yolu-muted-ink, #64748b);
   background: transparent;
-  transition: background-color 0.12s, color 0.12s;
+  transition: color 0.12s;
+}
+
+.right-panel-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  transition: background-color 0.12s;
+}
+
+.right-panel-tab:hover::before {
+  background: color-mix(in srgb, var(--yolu-surface, #fff) 55%, transparent);
 }
 
 .right-panel-tab:hover {
-  background: color-mix(in srgb, var(--yolu-surface, #fff) 55%, transparent);
   color: var(--yolu-foreground, #182a2b);
 }
 
 .right-panel-tab[data-active] {
-  background: var(--yolu-surface, #fff);
   color: var(--yolu-foreground, #182a2b);
+}
+
+.right-panel-tab[data-active]::before {
+  background: var(--yolu-surface, #fff);
   border-color: var(--yolu-border, #e2e8e4);
-  margin-bottom: -1px;
-  height: 34px;
 }
 
 .right-panel-tab-trigger {
@@ -202,8 +213,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 6px;

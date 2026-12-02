@@ -10,6 +10,7 @@ import {Button} from "@/shared/ui/primitives/button"
 import {NativeSelect, NativeSelectOption as Option} from "@/shared/ui/primitives/native-select"
 import type {SettingsHost} from "../model/contracts"
 import type {createSettingsSaveQueue} from "../runtime/save-queue"
+import {AgentPromptSettings} from "./agent-prompts"
 import {control} from "./controls"
 
 type Queue = ReturnType<typeof createSettingsSaveQueue>
@@ -326,6 +327,7 @@ function LanguagePreference({host}: Props) {
 
 export function mountPreferences(host: SettingsHost, saves: Queue) {
   const entries = [
+    ["#agentInstructionsMount", <AgentPromptSettings key="agent-prompts" host={host} />],
     ["#appearanceForm", <Preference key="appearance" host={host} saves={saves} kind="appearance" />],
     ["#chatInputForm", <Preference key="chat-input" host={host} saves={saves} kind="chat-input" />],
     ["#languageForm", <LanguagePreference key="language" host={host} saves={saves} />],

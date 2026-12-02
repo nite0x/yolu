@@ -25,14 +25,12 @@ import {ChatToolFallback, ChatChangeSummary, ChatChangePathsProvider} from "./fi
 import {QuestionComposer} from "./questions"
 import {ChatUserText} from "./user-message"
 import {sendShortcut} from "@/shared/hooks/use-send-shortcut"
-import {draftTitle} from "../model/draft-title"
 import {useSessionDirectories} from "./session-directories"
 import {ChatToolGroup} from "./tool-activity"
 import {HistoryFeedback, HistoryUnavailable} from "./history-feedback"
 
 function ConversationDraftTitle({controller}: {controller: ChatController}) {
-  const preview = useChatState(controller, state => draftTitle(state.draft));
-  const title = preview ? uiText("草稿：{0}", preview) : uiText(controller.isYoluAssistant() ? "Yolu 助手" : "新建对话");
+  const title = uiText(controller.isYoluAssistant() ? "Yolu 助手" : "新建对话");
   return <span title={title}>{title}</span>;
 }
 
@@ -353,9 +351,7 @@ export function ChatPanel({controller}: {controller: ChatController}) {
             <ChatSessionMenu controller={controller} portal={panel} onSearch={() => setSearchOpen(true)} />
             <ParallelPaneControls />
         </>}
-        context={assistantDraft ? undefined : cloud ? <span className="chat-workspace-project">{"Codex Cloud" + (state.session?.cloud_environment ? " · " + state.session.cloud_environment : "")}</span> : showDirectoryPicker ? <button type="button" className="creation-header-directory" disabled={state.submitting} aria-label={uiText("选择工作目录")} aria-haspopup="dialog" aria-expanded={false} aria-controls="sessionBrowserDirectoryChoices-popover" aria-keyshortcuts="Meta+Shift+D Control+Shift+D" title={[contextTitle, displayPath].filter(Boolean).join("\n")} onClick={event => document.dispatchEvent(new CustomEvent("workhub:creation-directory", {detail:event.currentTarget}))}>
-          <span className="conversation-context-summary">{contextSummary}</span><ChevronDownIcon aria-hidden="true" />
-        </button> : undefined}>
+        context={!assistantDraft && cloud ? <span className="chat-workspace-project">{"Codex Cloud" + (state.session?.cloud_environment ? " · " + state.session.cloud_environment : "")}</span> : undefined}>
         {!cloud && directories.dialog}
         {state.session && <ChatSearch controller={controller} container={reading.container} open={searchOpen} onClose={closeSearch} />}
       </ConversationHeader>}

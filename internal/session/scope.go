@@ -183,7 +183,6 @@ type SessionTarget struct {
 }
 
 type executionContext struct {
-	plan         model.LaunchPlan
-	instructions string
-	bindings     []model.SessionProjectBinding
+	plan     model.LaunchPlan
+	bindings []model.SessionProjectBinding
 }

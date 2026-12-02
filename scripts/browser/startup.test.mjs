@@ -33,14 +33,26 @@ for (const entry of ['browser', 'desktop-chrome']) {
       await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy', 'true');
       await first.click();
       await expect(reader.getByText('First conversation', {exact:true}).first()).toBeVisible();
+      const editor = reader.locator('textarea.aui-composer-input');
+      await editor.fill('Draft kept while discovery is pending');
+      const retained = await page.locator('iframe.workspace-page:visible').elementHandle();
       await page.getByRole('button', {name:'项目', exact:true}).click();
-      await expect(reader.getByText('Browser fixture', {exact:true}).first()).toBeVisible();
-      await expect(page.locator('#page-workspace')).toHaveCount(1);
+      const resource = page.locator('.resource-view:not([hidden]) iframe').contentFrame();
+      await expect(resource.getByText('Browser fixture', {exact:true}).first()).toBeVisible();
+      await expect(page.locator('#page-workspace')).toHaveCount(0);
+      await expect(editor).toHaveValue('Draft kept while discovery is pending');
+      assert(await retained.evaluate(node => node.isConnected && !node.hidden));
       await first.click();
       await expect(reader.getByText('First conversation', {exact:true}).first()).toBeVisible();
       refresh.resolve();
       await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy', 'false');
       await expect(first).toBeVisible();
+      await page.locator('#workspaceRightPanel summary[aria-label="标签页与最近访问"]').click();
+      await page.getByRole('button', {name:'在主页面打开', exact:true}).click();
+      await expect(page.frameLocator('#page-workspace').getByText('Browser fixture', {exact:true}).first()).toBeVisible();
+      await first.click();
+      await expect(editor).toHaveValue('Draft kept while discovery is pending');
+      assert(await retained.evaluate(node => node.isConnected && !node.hidden));
     } finally {
       refresh.resolve();
     }

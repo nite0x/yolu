@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"worktree-hub/internal/acp"
+	"worktree-hub/internal/agentprompt"
 	"worktree-hub/internal/agy"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/cursor"
@@ -16,6 +17,7 @@ import (
 	"worktree-hub/internal/memory"
 	"worktree-hub/internal/model"
 	"worktree-hub/internal/platform"
+	"worktree-hub/internal/store"
 )
 
 type Service struct {
@@ -24,6 +26,8 @@ type Service struct {
 	Execution             *execution.Service
 	AssistantMCP          []string
 	Memory                *memory.Service
+	InstructionStore      *store.Store
+	PromptInspector       agentprompt.Inspector
 	openSessions          func(context.Context) (codex.SessionClient, error)
 	openCloudSessions     func(context.Context) (codex.SessionClient, error)
 	sessionPool           *codex.SessionPool
@@ -78,6 +82,7 @@ func New(environment *execution.Service) *Service {
 		s.openCloudSessions = s.openSessions
 	}
 	s.openTitleLive = s.openLive
+	s.InstructionStore = environment.Store
 	return s
 }
 

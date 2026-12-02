@@ -1427,6 +1427,27 @@ test('project filters retain selection, distinguish directory changes and recove
   assert.equal(h.document.querySelectorAll('.project-list-item').length, 2);
 });
 
+test('unchanged project renders preserve list rows, filter controls and focused actions', async t => {
+  const h = await harness(t, true, {route:'/projects'});
+  const list = h.$('.project-list-scroll');
+  const rows = [...list.querySelectorAll('.project-list-item')];
+  const filters = h.$('#projectListFilterSlot').firstElementChild;
+  rows[0].focus();
+  const observer = new h.window.MutationObserver(() => {});
+  observer.observe(list, {childList:true,subtree:true});
+  observer.observe(h.$('#projectListFilterSlot'), {childList:true});
+  for (let index = 0; index < 5; index++) h.window.render();
+  assert.deepEqual([...list.querySelectorAll('.project-list-item')], rows);
+  assert.equal(h.$('#projectListFilterSlot').firstElementChild, filters);
+  assert.equal(h.document.activeElement, rows[0]);
+  assert.equal(observer.takeRecords().length, 0);
+  observer.disconnect();
+  h.data.projects[0].name = 'Updated project';
+  await h.window.refresh(true);
+  assert.match(list.textContent, /Updated project/);
+  assert.equal(h.$('#projectListFilterSlot').firstElementChild, filters, 'renaming does not rebuild unchanged filters');
+});
+
 test('project directory controls retain the exact worktree and compact zero-value Git details', async t => {
   const h = await harness(t);
   const tree = h.data.projects[0].worktrees[1];
@@ -2036,10 +2057,18 @@ for (const desktop of [false, true]) test(`project file dock preserves reading t
   assert.equal(h.$('#changesDialog').open, false);
   h.click('#projectFilesFiles [data-change-file="read.ts"]'); await settle();
   const source = h.$('#projectFilesText'); source.scrollTop = 86; source.scrollLeft = 24; source.focus();
+  const otherCard = h.$('[data-directory-path="/workspace/workspace/app"]');
+  const heading = h.$('.project-detail-heading'), body = h.$('.project-detail-body');
+  const filePane = h.$('#projectFilesPane'), splitter = h.$('#projectFilesResize');
   const reads = h.requests.filter(request => request.url.includes('/files?')).length;
   h.data.projects[0].worktrees[0].dirty = 2;
   await h.window.refresh(); await settle();
   assert.equal(h.$('#projectFilesText'), source);
+  assert.equal(h.$('[data-directory-path="/workspace/workspace/app"]'), otherCard);
+  assert.equal(h.$('.project-detail-heading'), heading);
+  assert.equal(h.$('.project-detail-body'), body);
+  assert.equal(h.$('#projectFilesPane'), filePane);
+  assert.equal(h.$('#projectFilesResize'), splitter);
   assert.equal(source.scrollTop, 86); assert.equal(source.scrollLeft, 24);
   assert.equal(h.document.activeElement, source);
   assert.equal(h.requests.filter(request => request.url.includes('/files?')).length, reads);
@@ -3432,6 +3461,14 @@ test('creation directory choices show primary repositories and search all roots 
   assert.equal(draft.$('.creation-choices-filter'),null);
   assert.equal(draft.$('#sessionBrowserNewDirectory').options.length,5);
   assert(draft.$('#sessionBrowserDirectoryChoices .creation-more'));
+  const source = draft.$('#sessionBrowserNewDirectory');
+  const options = [...source.options];
+  const observer = new draft.window.MutationObserver(() => {});
+  observer.observe(source, {childList:true,subtree:true});
+  for (let index = 0; index < 5; index++) draft.window.renderConversationBrowser();
+  assert.deepEqual([...source.options], options, 'unchanged directory inventories retain native options');
+  assert.equal(observer.takeRecords().length, 0);
+  observer.disconnect();
 });
 
 test('creation folder shortcuts validate the selected root, retain it in snapshots and preserve drafts on cancellation', async t => {

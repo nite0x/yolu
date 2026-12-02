@@ -81,7 +81,17 @@ export function setupWorkspacePanels() {
       observer.observe(container)
     }
   }
-  const changes = new MutationObserver(() => { if (!queued && !disposed) { queued = true; queueMicrotask(scan) } })
+  const changes = new MutationObserver(records => {
+    if (queued || disposed) return
+    // Once mounted, message/composer mutations cannot create another panel
+    // pair. Only discover new browser containers or finish an incomplete one.
+    const relevant = records.some(record => {
+      const target = record.target instanceof Element ? record.target.closest<HTMLElement>(".session-browser-body") : null
+      if (target && !roots.has(target)) return true
+      return [...record.addedNodes].some(node => node instanceof Element && (node.matches(".session-browser-body") || !!node.querySelector(".session-browser-body")))
+    })
+    if (relevant || [...roots.keys()].some(container => !container.isConnected)) { queued = true; queueMicrotask(scan) }
+  })
   changes.observe(document.body, { childList: true, subtree: true })
   scan()
   window.addEventListener("pagehide", () => {

@@ -1,0 +1,209 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {chromium, expect} from '@playwright/test';
+import {startBrowserApp} from '../fixtures/browser-app.mjs';
+
+for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separates window dragging from conversation pane dragging`, {timeout:60000}, async t => {
+  assert(process.env.YOLU_TEST_BINARY, 'Build frontend assets and Go first.');
+  const app = await startBrowserApp(path.resolve(process.env.YOLU_TEST_BINARY), path.resolve('bin'));
+  t.after(() => app.close());
+  const browser = await chromium.launch({headless:true, ...(process.env.YOLU_BROWSER_EXECUTABLE ? {executablePath:process.env.YOLU_BROWSER_EXECUTABLE} : {})});
+  t.after(() => browser.close());
+  const context = await browser.newContext({viewport:{width:1440,height:900},locale:'zh-CN'});
+  if (platform !== 'browser') {
+    const script = await readFile(new URL('../../src-tauri/src/window-chrome.js', import.meta.url), 'utf8');
+    await context.addInitScript({content:`window.windowCommands = []; window.__TAURI_INTERNALS__ = {invoke:command => {window.windowCommands.push(command); return Promise.resolve(false);}};${script}(${JSON.stringify(platform)});`});
+  }
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  await page.goto(app.url);
+  const nav = page.frameLocator('.workspace-navigation-frame');
+  await nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
+  const readers = page.locator('iframe.workspace-page:visible');
+  await expect(readers).toHaveCount(1);
+  await readers.first().contentFrame().getByRole('button', {name:'分栏',exact:true}).click();
+  await expect(readers).toHaveCount(2);
+  const first = readers.first().contentFrame();
+  await expect(first.locator('html')).toHaveAttribute('data-workspace-pane', '');
+  await first.locator('.chat-panel-title').click();
+  await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
+  await expect(page.locator('.workhub-drag-hotspots')).toHaveCount(0);
+  if (platform !== 'browser') {
+    await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
+    await expect(page.locator('.workhub-drag-hotspots-legend')).toBeVisible();
+    await expect(first.locator('.workhub-drag-hotspots [data-drag-kind="pane"]')).not.toHaveCount(0);
+    await expect(first.locator('.workhub-drag-hotspots [data-drag-kind="window"]')).not.toHaveCount(0);
+    await expect(first.locator('.workhub-drag-hotspots')).toHaveCSS('pointer-events', 'none');
+    await page.screenshot({path:path.resolve(`bin/drag-hotspots-${platform}.png`)});
+  }
+  const commands = () => page.evaluate(() => window.windowCommands?.filter(command => command === 'plugin:window|start_dragging').length || 0);
+  // Drag the title across the canvas and cancel: the pane preview proves that
+  // real pointer events still reach the existing conversation drag owner.
+  const title = await first.locator('.chat-panel-title').boundingBox();
+  const canvas = await page.locator('#workspacePages').boundingBox();
+  const beforeTitle = await commands();
+  // This point lies on visible title text within the top 20px. It must move
+  // the pane even though neighboring blank space starts native dragging.
+  await page.mouse.move(title.x + 6, title.y + 6);
+  await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
+  await page.mouse.down();
+  await page.mouse.move(title.x + 18, title.y + 6, {steps:3});
+  await page.mouse.move(canvas.x + canvas.width - 20, canvas.y + canvas.height / 2, {steps:15});
+  await expect(page.locator('.pane-layout-drop-preview')).toBeVisible();
+  assert.equal(await commands(), beforeTitle);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.pane-layout-drop-preview')).toHaveCount(0);
+
+  if (platform !== 'browser') {
+    const localTextRight = await first.locator('.chat-panel-title').evaluate(title => {
+      const range = document.createRange(); range.selectNodeContents(title);
+      return range.getBoundingClientRect().right;
+    });
+    const textRight = localTextRight + (await readers.first().boundingBox()).x;
+    assert(textRight < title.x + title.width - 12, 'Fixture title leaves real blank space within its element');
+    const beforeEmptyTitle = await commands();
+    await page.mouse.move((textRight + title.x + title.width) / 2, title.y + 6);
+    await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'default');
+    await page.mouse.click((textRight + title.x + title.width) / 2, title.y + 6);
+    assert.equal(await commands(), beforeEmptyTitle + 1, 'Blank space inside the title element can drag the window');
+    await page.mouse.move((textRight + title.x + title.width) / 2, title.y + title.height - 2);
+    await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
+    await page.mouse.move(title.x + 6, title.y + 6);
+    await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
+    const split = first.getByRole('button', {name:'分栏方向',exact:true});
+    await split.hover();
+    await expect(first.locator('[data-workhub-window-drag-hover]')).toHaveCount(0);
+    await expect(split).toHaveCSS('cursor', 'pointer');
+  }
+
+  const firstHeader = await first.locator('.conversation-surface-header').boundingBox();
+  const beforeLower = await commands();
+  await page.mouse.move(firstHeader.x + 9, firstHeader.y + firstHeader.height - 2);
+  await page.mouse.down();
+  await page.mouse.move(firstHeader.x + 21, firstHeader.y + firstHeader.height - 2, {steps:3});
+  await page.mouse.move(canvas.x + canvas.width - 20, canvas.y + canvas.height / 2, {steps:15});
+  await expect(page.locator('.pane-layout-drop-preview')).toBeVisible();
+  assert.equal(await commands(), beforeLower, 'Remaining lower-header blank space moves the pane, not the window');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.pane-layout-drop-preview')).toHaveCount(0);
+
+  for (const width of [1440, 760]) {
+    await page.setViewportSize({width,height:900});
+    const active = readers.last().contentFrame();
+    const heading = await active.locator('.chat-panel-heading').boundingBox();
+    const actions = await active.locator('.chat-panel-actions').boundingBox();
+    const header = await active.locator('.conversation-surface-header').boundingBox();
+    assert.equal(Math.round(header.height), 44, 'Native drag targets do not add a header row');
+    assert.equal(Math.round(actions.y - header.y), 6, 'Buttons retain their original vertical position');
+    assert.equal(Math.round(actions.x - heading.x - heading.width), 8);
+    await expect(active.locator('.window-drag-region,[data-window-drag-region]')).toHaveCount(0);
+    const beforeBlank = await commands();
+    const point = {x:header.x + 9,y:header.y + 18};
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x + 20, point.y + 30, {steps:4});
+    const inGlobalBand = platform !== 'browser' && point.y < 20;
+    if (!inGlobalBand) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.pane-layout-drop-preview')).toHaveCount(0);
+    assert.equal(await commands(), beforeBlank + Number(inGlobalBand));
+    if (platform !== 'browser') {
+      await expect.poll(async () => {
+        for (const frame of page.frames()) {
+          for (const region of await frame.locator('.workhub-drag-hotspots > [data-drag-kind="window"]').all()) {
+            const area = await region.boundingBox();
+            if (area && (area.y < -0.5 || area.y + area.height > 20.5)) return false;
+          }
+        }
+        return true;
+      }, {message:'Every window hotspot stays inside the global top 20px after resizing'}).toBe(true);
+    }
+    // Resource header blank space uses the same top-20px rule. Tabs retain
+    // their controls, and no additional strip changes their position.
+    await page.locator('.window-destinations [data-view="projects"]').click();
+    const tabs = page.locator('.right-panel-tabs');
+    await expect(tabs).toBeVisible();
+    assert.equal(Math.round((await page.locator('.right-panel-header').boundingBox()).height), 38);
+    const strip = await tabs.boundingBox();
+    const beforeResource = await commands();
+    await page.mouse.click(strip.x + strip.width - 2, strip.y + 1);
+    assert.equal(await commands(), beforeResource + Number(platform !== 'browser'));
+    await page.locator('.right-panel-tab-trigger').first().click();
+    if (platform !== 'browser' && width === 1440) {
+      await page.evaluate(() => window.YoluTheme.apply('dark'));
+      await expect(active.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+      await page.screenshot({path:path.resolve(`bin/drag-hotspots-${platform}-dark.png`)});
+      await page.evaluate(() => window.YoluTheme.apply('mint'));
+      await expect(active.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+    }
+    await page.screenshot({path:path.resolve(`bin/window-drag-${platform}-${width}.png`)});
+    await page.getByRole('button', {name:'收起右侧面板',exact:true}).click();
+    await page.locator('.window-destinations [data-view="sessions"]').click();
+  }
+  if (platform !== 'browser') {
+    await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
+    await expect(page.locator('.workhub-drag-hotspots')).toHaveCount(0);
+    for (const frame of page.frames()) await expect(frame.locator('.workhub-drag-hotspots')).toHaveCount(0);
+    await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
+    await expect(page.locator('.workhub-drag-hotspots-legend')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.window-sidebar-toggle')).toBeVisible();
+    await expect(page.locator('.workhub-drag-hotspots')).toHaveCount(0);
+  }
+});
+
+for (const platform of ['macos', 'windows']) test(`${platform} lower panes never receive a copy of the global window drag band`, {timeout:60000}, async t => {
+  assert(process.env.YOLU_TEST_BINARY, 'Build frontend assets and Go first.');
+  const app = await startBrowserApp(path.resolve(process.env.YOLU_TEST_BINARY), path.resolve('bin'));
+  t.after(() => app.close());
+  const browser = await chromium.launch({headless:true, ...(process.env.YOLU_BROWSER_EXECUTABLE ? {executablePath:process.env.YOLU_BROWSER_EXECUTABLE} : {})});
+  t.after(() => browser.close());
+  const context = await browser.newContext({viewport:{width:1600,height:1000},locale:'zh-CN'});
+  const script = await readFile(new URL('../../src-tauri/src/window-chrome.js', import.meta.url), 'utf8');
+  await context.addInitScript({content:`window.windowCommands = []; window.__TAURI_INTERNALS__ = {invoke:command => {window.windowCommands.push(command); return Promise.resolve(false);}};${script}(${JSON.stringify(platform)});`});
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  await page.goto(app.url);
+  await page.frameLocator('.workspace-navigation-frame').locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
+  const readers = page.locator('iframe.workspace-page:visible');
+  await expect(readers).toHaveCount(1);
+  await readers.first().contentFrame().getByRole('button', {name:'分栏',exact:true}).click();
+  await expect(readers).toHaveCount(2);
+  const first = readers.first().contentFrame();
+  await first.locator('.chat-panel-title').click();
+  await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
+  await first.getByRole('button', {name:'分栏方向',exact:true}).click();
+  await first.getByRole('menuitem', {name:'向下分屏',exact:true}).click();
+  await expect(readers).toHaveCount(3);
+  let lowerIndex = -1;
+  for (let index = 0; index < 3; index++) if ((await readers.nth(index).boundingBox()).y > 100) lowerIndex = index;
+  assert(lowerIndex >= 0, 'Fixture has a real lower pane');
+  const lower = readers.nth(lowerIndex).contentFrame();
+  await lower.locator('.chat-panel-title').hover();
+  await expect(lower.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
+  await expect(lower.locator('[data-workhub-window-drag-hover]')).toHaveCount(0);
+  await lower.locator('.chat-panel-title').click();
+  await expect(lower.locator('html')).toHaveAttribute('data-workspace-focused', '');
+  await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
+  await expect(lower.locator('.workhub-drag-hotspots > [data-drag-kind="pane"]')).not.toHaveCount(0);
+  await expect(lower.locator('.workhub-drag-hotspots > [data-drag-kind="window"]')).toHaveCount(0);
+  await expect(first.locator('.workhub-drag-hotspots > [data-drag-kind="window"]')).not.toHaveCount(0);
+  await page.screenshot({path:path.resolve(`bin/global-drag-${platform}-three-panes.png`)});
+  const commands = () => page.evaluate(() => window.windowCommands.filter(command => command === 'plugin:window|start_dragging').length);
+  const before = await commands();
+  const header = await lower.locator('.conversation-surface-header').boundingBox();
+  const canvas = await page.locator('#workspacePages').boundingBox();
+  await page.mouse.move(header.x + 9, header.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 21, header.y + 10, {steps:3});
+  await page.mouse.move(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.25, {steps:15});
+  await expect(page.locator('.pane-layout-drop-preview')).toBeVisible();
+  assert.equal(await commands(), before, 'Lower-header blank space moves the conversation, never the window');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.pane-layout-drop-preview')).toHaveCount(0);
+});

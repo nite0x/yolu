@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"worktree-hub/internal/agentprompt"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/model"
@@ -33,6 +34,15 @@ func (a *Service) configureCodexThread(ctx context.Context, client codex.LiveCli
 	if !plan.ManagedBindings {
 		setThreadPermissions(params, permission)
 		return nil
+	}
+	user, err := a.userInstructions(ctx)
+	if err != nil {
+		return fmt.Errorf("无法读取用户提示词：%w", err)
+	}
+	promptPlan := agentprompt.Conversation(user, plan.YoluAssistant)
+	params["developerInstructions"] = promptPlan.Text()
+	if inspector, ok := client.(interface{ SetPromptPlan(agentprompt.Plan) }); ok {
+		inspector.SetPromptPlan(promptPlan)
 	}
 	if permission == "full" {
 		params["cwd"] = plan.Cwd
@@ -128,7 +138,6 @@ func (a *Service) configureCodexThread(ctx context.Context, client codex.LiveCli
 				"enabled": true, "required": true, "startup_timeout_sec": 5,
 				"enabled_tools": []string{"list_projects", "get_project"},
 			}
-			params["developerInstructions"] = assistantInstructions + "\n" + codexDirectoryInstructions(managedDirectoryInstructions) + "\n" + chatQuestionInstructions
 		}
 		config["mcp_servers"] = servers
 	}
@@ -151,9 +160,6 @@ func (a *Service) configureCodexThread(ctx context.Context, client codex.LiveCli
 	return nil
 }
 
-const assistantInstructions = `You are Yolu Assistant in a standard Yolu conversation. Help users find registered projects and understand their worktrees, branches and local Git status.
-Use the built-in Yolu MCP list_projects and get_project tools for Yolu state. Treat stale or refreshing status accordingly. To let the user open a project or worktree, include the exact open_url or worktree_links URL returned by get_project as a Markdown link. Users can click links to navigate in Yolu. Ask when a project or environment is ambiguous. Respect existing conversation directory grants.`
-
 func verifyCodexProfile(params map[string]any, effective *codexPermissionProfile) error {
 	profile, _ := params["permissions"].(string)
 	if profile == "" {
@@ -165,22 +171,21 @@ func verifyCodexProfile(params map[string]any, effective *codexPermissionProfile
 	return nil
 }
 
-func codexDirectoryInstructions(instructions string) string {
-	return strings.TrimSpace(instructions + "\n请通过 Codex 原生权限申请工具逐个申请额外目录，说明用途与所需的读取或写入权限。获得授权后再操作。")
+func directoryPrompt(bindings []model.SessionProjectBinding, permission string) string {
+	if permission == "" {
+		permission = "managed directories"
+	}
+	var entries []string
+	for _, binding := range bindings {
+		entry, _ := json.Marshal(map[string]string{"directory": binding.Directory, "role": binding.Role, "access": binding.Access})
+		entries = append(entries, string(entry))
+	}
+	return fmt.Sprintf(agentprompt.Directories, permission, strings.Join(entries, "\n"))
 }
 
-func addCodexDirectoryContext(params map[string]any, bindings []model.SessionProjectBinding) {
+func addCodexDirectoryContext(params map[string]any, bindings []model.SessionProjectBinding, permission string) {
 	if len(bindings) == 0 {
 		return
 	}
-	var message strings.Builder
-	message.WriteString("Yolu 当前已关联的实际目录及访问权限（JSON）：")
-	for _, binding := range bindings {
-		entry, _ := json.Marshal(map[string]string{"directory": binding.Directory, "role": binding.Role, "access": binding.Access})
-		if message.Len()+len(entry) < 8192 {
-			message.WriteByte('\n')
-			message.Write(entry)
-		}
-	}
-	params["additionalContext"] = map[string]any{"yolu-directories": map[string]string{"kind": "application", "value": message.String()}}
+	params["additionalContext"] = map[string]any{"yolu-directories": map[string]string{"kind": "application", "value": directoryPrompt(bindings, permission)}}
 }

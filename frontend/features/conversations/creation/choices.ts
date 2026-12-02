@@ -23,6 +23,7 @@ function label(button: HTMLElement, item: Choice) {
 function createPicker(source: HTMLSelectElement, container: HTMLElement): Picker {
   const doc = source.ownerDocument
   let quickSignature = ""
+  let listSignature = ""
   let settings: Settings = {}, items: Choice[] = [], top: string[] | undefined, active = 0, matches: Choice[] = [], trigger: HTMLElement | undefined
   const more = doc.createElement("button")
   more.type = "button"; more.className = "creation-more"; more.setAttribute("aria-haspopup", "dialog"); more.setAttribute("aria-expanded", "false")
@@ -61,6 +62,9 @@ function createPicker(source: HTMLSelectElement, container: HTMLElement): Picker
     const tokens = query.split(/\s+/).filter(Boolean)
     const ordered = query ? items : [...items.filter(item => item.value && !top?.includes(item.value)), ...items.filter(item => !item.value || top?.includes(item.value))]
     matches = ordered.filter(item => !item.disabled && tokens.every(token => `${item.label} ${item.path}`.toLocaleLowerCase().includes(token)))
+    const signature = JSON.stringify([query, source.value, matches, matches.map(item => creationDirectoryPinned(item.value))])
+    if (listSignature === signature) return
+    listSignature = signature
     active = 0; list.replaceChildren()
     for (const [index, item] of matches.entries()) {
       const row = doc.createElement("button"); row.type = "button"; row.tabIndex = -1; row.className = "creation-directory-row"; row.id = `${panel.id}-option-${index}`
@@ -104,7 +108,7 @@ function createPicker(source: HTMLSelectElement, container: HTMLElement): Picker
   }
   const open = (opener: HTMLElement = more) => {
     if (source.disabled || !container.isConnected) return
-    trigger = opener; search.value = ""; error.hidden = true; renderList(); position()
+    trigger = opener; search.value = ""; error.hidden = true; listSignature = ""; renderList(); position()
     panel.showPopover(); more.setAttribute("aria-expanded", "true"); trigger.setAttribute("aria-expanded", "true"); search.setAttribute("aria-expanded", "true"); search.focus({preventScroll:true})
   }
   more.onclick = () => isOpen() ? close(true) : open()
@@ -138,10 +142,6 @@ function createPicker(source: HTMLSelectElement, container: HTMLElement): Picker
   doc.addEventListener("keydown", event => {
     if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || !event.shiftKey || event.code !== "KeyD" || !container.isConnected || !container.getClientRects().length || !settings.focus) return
     event.preventDefault(); open()
-  })
-  doc.addEventListener("workhub:creation-directory", event => {
-    if (container.id !== "sessionBrowserDirectoryChoices" || !container.getClientRects().length) return
-    open((event as CustomEvent<HTMLElement>).detail)
   })
   doc.defaultView?.addEventListener("resize", () => {if (isOpen()) position()})
   const update = (next: Settings) => {

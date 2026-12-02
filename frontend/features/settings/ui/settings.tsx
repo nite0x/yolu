@@ -48,6 +48,7 @@ export function SettingsPage() {
       cards: [
         "defaultAgentHeading",
         "conversationDefaultsHeading",
+        "agentPromptsHeading",
         "chatInputHeading",
         "sessionTitleHeading",
       ],
@@ -66,6 +67,14 @@ export function SettingsPage() {
     },
   ]
   const cards: Record<string, ReactNode> = {
+    agentPromptsHeading: (
+      <Card
+        className="settings-card gap-0 rounded-none border-0 border-b border-border bg-transparent py-4 shadow-none"
+        aria-labelledby="agentPromptsHeading"
+      >
+        <div id="agentInstructionsMount" />
+      </Card>
+    ),
     appearanceTitle: (
       <Card
         className="settings-card gap-0 rounded-none border-0 border-b border-border bg-transparent py-4 shadow-none"
@@ -261,7 +270,7 @@ export function SettingsPage() {
                 <HelpTip id="sessionTitleHelp" label={uiText("自动生成标题")}>
                   <span id="settingsTitleEnv" /> {uiText("首条消息发送后生成标题，保留手动名称。")}{" "}
                   {uiText(
-                    "仅影响当前环境的新对话标题。沿用 Codex 登录，额外消耗一次模型请求；生成失败保留初始标题。",
+                    "仅影响当前环境的新对话标题。沿用 Codex 登录，额外消耗一次模型请求；生成失败时使用首条消息作为备用标题。",
                   )}
                 </HelpTip>
               </div>

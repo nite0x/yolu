@@ -299,7 +299,10 @@ export interface PaneLayoutPersistenceOptions {
   context?: string
   debounceMs?: number
   retryDelaysMs?: readonly number[]
-  onSaveStateChange?: (state: "saved" | "retrying" | "failed") => void
+  onSaveStateChange?: (
+    state: "saved" | "retrying" | "failed",
+    copies: { localSaved: boolean; remoteSaved: boolean },
+  ) => void
   now?: () => number
   readLocal?: (key: string) => string | null
   writeLocal?: (key: string, value: string) => void
@@ -354,11 +357,8 @@ export function createPaneLayoutPersistence(
   const writeLocal =
     options.writeLocal ??
     ((storageKey: string, value: string) => {
-      try {
-        globalThis.localStorage?.setItem(storageKey, value)
-      } catch {
-        /* Storage is optional. */
-      }
+      if (!globalThis.localStorage) throw new Error("Local storage unavailable")
+      globalThis.localStorage.setItem(storageKey, value)
     })
 
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -390,11 +390,20 @@ export function createPaneLayoutPersistence(
     const next = latest
     commitNow(next.layout, next.conversations, next.extras)
   }
-  function failed(timestamp: number) {
-    if (disposed || timestamp !== latestRemoteTimestamp) return
+  function settled(timestamp: number, signature: string) {
+    if (disposed || timestamp !== lastTimestamp) return
     clearRetry()
+    const copies = {
+      localSaved: signature === lastLocalSignature,
+      remoteSaved: !!options.saveRemote && signature === lastRemoteSignature && latestRemoteTimestamp <= lastRemoteTimestamp,
+    }
+    if (copies.localSaved && (!options.saveRemote || copies.remoteSaved)) {
+      retryAttempt = 0
+      options.onSaveStateChange?.("saved", copies)
+      return
+    }
     const delay = retryDelays[retryAttempt++]
-    options.onSaveStateChange?.(delay === undefined ? "failed" : "retrying")
+    options.onSaveStateChange?.(delay === undefined ? "failed" : "retrying", copies)
     if (delay !== undefined) retryTimer = setTimeout(retryLatest, delay)
   }
 
@@ -422,8 +431,12 @@ export function createPaneLayoutPersistence(
     const timestamp = nextTimestamp()
     const serialized = serializePaneLayout(layout, context, conversations, timestamp, extras)
     if (needsLocal) {
-      lastLocalSignature = signature
-      writeLocal(key, serialized)
+      try {
+        writeLocal(key, serialized)
+        lastLocalSignature = signature
+      } catch {
+        // Keep the signature pending so automatic and explicit retries write it.
+      }
     }
     if (needsRemote && options.saveRemote) {
       const parsed = JSON.parse(serialized) as PersistedPaneLayoutRecord
@@ -433,16 +446,12 @@ export function createPaneLayoutPersistence(
         if (timestamp <= lastRemoteTimestamp) return
         lastRemoteTimestamp = timestamp
         lastRemoteSignature = signature
-        if (!disposed && timestamp === latestRemoteTimestamp) {
-          clearRetry()
-          retryAttempt = 0
-          options.onSaveStateChange?.("saved")
-        }
+        settled(timestamp, signature)
       }
       if (keepalive) {
         void saveFn(context, parsed, { keepalive: true }).then(
           acknowledge,
-          () => failed(timestamp),
+          () => settled(timestamp, signature),
         )
       } else {
         writeChain = writeChain.then(async () => {
@@ -451,11 +460,11 @@ export function createPaneLayoutPersistence(
             await saveFn(context, parsed, { keepalive: false })
             acknowledge()
           } catch {
-            failed(timestamp)
+            settled(timestamp, signature)
           }
         })
       }
-    }
+    } else settled(timestamp, signature)
   }
 
   return {
@@ -494,23 +503,28 @@ export function createPaneLayoutPersistence(
           extras,
         )
         lastTimestamp = Math.max(lastTimestamp, chosen.parsed.updatedAt)
-        lastLocalSignature = signature
+        lastLocalSignature = chosen.source === "local" && !chosen.parsed.migrated ? signature : ""
         if (chosen.source === "bootstrap") {
           lastRemoteSignature = signature
           lastRemoteTimestamp = chosen.parsed.updatedAt
           latestRemoteTimestamp = lastRemoteTimestamp
         }
         if (chosen.parsed.migrated) {
-          writeLocal(
-            key,
-            serializePaneLayout(
-              chosen.parsed.layout,
-              context,
-              chosen.parsed.conversations,
-              nextTimestamp(),
-              extras,
-            ),
-          )
+          try {
+            writeLocal(
+              key,
+              serializePaneLayout(
+                chosen.parsed.layout,
+                context,
+                chosen.parsed.conversations,
+                nextTimestamp(),
+                extras,
+              ),
+            )
+            lastLocalSignature = signature
+          } catch {
+            // A later save/retry must still attempt the migrated local copy.
+          }
         }
         return {
           layout: chosen.parsed.layout,

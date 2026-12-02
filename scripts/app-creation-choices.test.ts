@@ -64,6 +64,29 @@ test("arrows, empty results and disabled choices retain the selection contract",
   } finally {h.dom.window.close()}
 })
 
+test("unchanged background updates retain open directory options and keyboard position", () => {
+  const h = fixture()
+  try {
+    h.open()
+    h.key("ArrowDown")
+    const rows = [...h.popup().querySelectorAll('[role="option"]')]
+    const active = h.search().getAttribute("aria-activedescendant")
+    const observer = new h.w.MutationObserver(() => {})
+    observer.observe(h.popup().querySelector('[role="listbox"]')!, {childList:true, subtree:true})
+    for (let index = 0; index < 5; index++) h.render()
+    assert.deepEqual([...h.popup().querySelectorAll('[role="option"]')], rows)
+    assert.equal(h.search().getAttribute("aria-activedescendant"), active)
+    assert.equal(observer.takeRecords().length, 0)
+    observer.disconnect()
+    h.key("Enter")
+    assert.equal(h.source.value, "/repo/7")
+    h.open()
+    h.source.options[8].textContent = "Renamed project"
+    h.render()
+    assert.match(h.popup().textContent || "", /Renamed project/)
+  } finally {h.dom.window.close()}
+})
+
 test("the working directory popover opens additional directory setup with the primary selection intact", () => {
   const h=fixture()
   try {

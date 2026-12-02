@@ -107,6 +107,8 @@ function renderProjects() {
 
 let renderedProjectDetail = '';
 let renderedProjectKey = '';
+let renderedProjectList = '';
+let renderedProjectFilters = '';
 function renderProjectPage(markup) {
   const content = $('#content');
   const toolbar = $('#panelToolbar');
@@ -117,8 +119,14 @@ function renderProjectPage(markup) {
   const detail = next.querySelector('#projectDetail');
   const detailMarkup = detail.innerHTML;
   const detailKey = JSON.stringify([activeEnvironment, state.selectedProject]);
+  const listMarkup = JSON.stringify([activeEnvironment, next.querySelector('.project-list-scroll').innerHTML]);
+  const filters = next.querySelector('.project-filters');
+  const filterMarkup = filters.outerHTML;
   // Keep the shared search field and both scroll containers mounted on refresh.
-  if (!current) content.replaceChildren(next);
+  if (!current) {
+    content.replaceChildren(next);
+    window.WorkHubUI.patchProjectDetail(detail, detail);
+  }
   else {
     current.dataset.pane = next.dataset.pane;
     for (const selector of ['#projectListPane', '#projectDetail']) {
@@ -126,7 +134,7 @@ function renderProjectPage(markup) {
       const incoming = next.querySelector(selector);
       target.hidden = incoming.hidden;
       if (selector === '#projectListPane') {
-        target.querySelector('.project-list-scroll').replaceChildren(...incoming.querySelector('.project-list-scroll').childNodes);
+        if (renderedProjectList !== listMarkup) target.querySelector('.project-list-scroll').replaceChildren(...incoming.querySelector('.project-list-scroll').childNodes);
       } else if (renderedProjectDetail !== detailMarkup || renderedProjectKey !== detailKey) {
         const focused = target.contains(document.activeElement) ? document.activeElement : null;
         const path = focused?.closest('[data-directory-path]')?.dataset.directoryPath;
@@ -135,9 +143,11 @@ function renderProjectPage(markup) {
         const files = target.querySelector('#projectFilesMount');
         const fileFocus = files?.contains(focused) ? focused : null;
         const reading = [...(files?.querySelectorAll('.changes-text,.browser-files') || [])].map(node => ({node, top:node.scrollTop, left:node.scrollLeft}));
-        if (files) files.remove();
-        target.replaceChildren(...incoming.childNodes);
-        if (files) target.querySelector('#projectFilesMount')?.replaceWith(files);
+        if (renderedProjectKey === detailKey) window.WorkHubUI.patchProjectDetail(target, incoming);
+        else {
+          target.replaceChildren(...incoming.childNodes);
+          window.WorkHubUI.patchProjectDetail(target, target);
+        }
         if (renderedProjectKey === detailKey) {
           for (const {node, top, left} of reading) { node.scrollTop = top; node.scrollLeft = left; }
           fileFocus?.focus({preventScroll:true});
@@ -152,11 +162,15 @@ function renderProjectPage(markup) {
   }
   renderedProjectDetail = detailMarkup;
   renderedProjectKey = detailKey;
+  renderedProjectList = listMarkup;
   const list = $('#projectListPane');
   if (!list.contains(toolbar)) list.prepend(toolbar);
   if (!toolbar.contains($('#projectAddButton'))) toolbar.querySelector('.toolbar-actions').append($('#projectAddButton'));
   if (!$('#projectEnvironmentSlot').contains($('#projectEnvironmentWrap'))) $('#projectEnvironmentSlot').append($('#projectEnvironmentWrap'));
-  $('#projectListFilterSlot').replaceChildren(next.querySelector('.project-filters'));
+  if (renderedProjectFilters !== filterMarkup || !$('#projectListFilterSlot').firstElementChild) {
+    $('#projectListFilterSlot').replaceChildren(filters);
+    renderedProjectFilters = filterMarkup;
+  }
   syncProjectFiles();
   if (resourceScrollRestore !== null && state.loaded) {
     const scroller = projectDetailOpen ? $('#projectDetail') : document.querySelector('.project-list-scroll');

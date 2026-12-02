@@ -33,6 +33,21 @@ test("failed persistence keeps its controller until a later successful save", as
   assert.equal(a.disposed, true)
 })
 
+test("retained views are released only after their inactive owner is safely evicted", async () => {
+  const a = controller(false), b = controller()
+  const released: ReturnType<typeof controller>[] = []
+  const cache = createControllerCache<ReturnType<typeof controller>>(1, value => value === b, value => {
+    assert.equal(value.disposed, true)
+    released.push(value)
+  })
+  cache.set("a", a); cache.set("b", b)
+  await cache.trim()
+  assert.deepEqual(released, [])
+  a.saved = true
+  await cache.trim()
+  assert.deepEqual(released, [a])
+})
+
 test("reopening a controller while its save is pending prevents eviction", async () => {
   let release: (saved: boolean) => void = () => {}
   const a = {...controller(), prepareForEviction: () => new Promise<boolean>(resolve => {release = resolve})}

@@ -14,6 +14,8 @@ import {AgentIcon} from "@/entities/conversations/agent-icon"
 import {isGeneralConversationDirectory} from "@/entities/conversations/context"
 import {ConversationStatusBadge} from "@/shared/ui/conversation-surface"
 
+import {AgentPromptViewer} from "./agent-prompts"
+
 const providerLabel = (provider?: AgentProvider) => provider === "cursor" ? "Cursor" : provider === "agy" ? "Antigravity" : "Codex";
 const permissionIcons = {ask: ShieldQuestionMarkIcon, auto: ShieldCheckIcon, full: ShieldAlertIcon};
 const modeLabel = (mode?: string) => mode === "plan" ? uiText("规划") : mode === "default" || mode === "agent" ? uiText("执行") : mode === "ask" ? uiText("问答") : mode === "accept-edits" ? uiText("自动编辑") : mode === "auto" ? uiText("自动") : mode || uiText("未获取工作模式");
@@ -180,6 +182,7 @@ function ChatControlsView({controller, portal, managedDirectories}: ControlsProp
           <dl className="chat-context-facts mt-3 grid gap-2 text-xs"><dt>{uiText("对话引擎")}</dt><dd>{providerLabel(s.provider)}</dd><dt>{uiText("主工作目录")}</dt><dd>{isGeneralConversationDirectory(cwd) ? uiText("普通对话") : cwd || uiText("所选项目目录")}</dd><dt>{uiText("额外工作目录")}</dt><dd>{context?.additional_directories?.join("、") || uiText("未报告额外目录")}</dd><dt>{uiText("当前模型 / 思考强度")}</dt><dd>{model || unreported} / {effort ? effortLabel(effort) : uiText("未获取思考强度")}</dd><dt>{uiText("当前工作模式")}</dt><dd>{modeLabel(context?.mode)}</dd><dt>{uiText("审批策略")}</dt><dd>{approvalLabel(context?.approvalPolicy, s.provider)}</dd><dt>{uiText("批准方式")}</dt><dd>{context?.approvalsReviewer === "auto_review" || context?.approvalsReviewer === "guardian_subagent" ? uiText("帮我批准") : context?.approvalsReviewer === "user" ? uiText("手动批准") : unreported}</dd><dt>{uiText("沙箱")}</dt><dd>{context?.sandbox?.type || unreported}</dd></dl>
         </Collapsible.Content></Collapsible.Root>}
       </div>
+      <AgentPromptViewer controller={controller} />
       {!readOnly && !s.session && !assistant && <div className="chat-setting-creation">
         <div className="chat-setting-line">
           <strong>{uiText("新建时选择引擎")}</strong>

@@ -39,6 +39,10 @@ func TestDiagnosticsProcess(t *testing.T) {
 		}
 		fmt.Println("codex-cli test-version")
 	} else if strings.Join(args[1:], " ") == "app-server daemon version" {
+		if detail := os.Getenv("WORK_HUB_DIAGNOSTIC_DAEMON_ERROR"); detail != "" {
+			fmt.Fprintln(os.Stderr, detail)
+			os.Exit(1)
+		}
 		if raw := os.Getenv("WORK_HUB_DIAGNOSTIC_DAEMON"); raw != "" {
 			fmt.Println(raw)
 		} else {
@@ -166,6 +170,38 @@ func TestDiagnosticsMissingBrokenAndTimedOutCLI(t *testing.T) {
 			}
 			if message := diagnosticCheck(t, report, "cli").Message; strings.Contains(message, "private") || mode == "broken" && !strings.Contains(message, "config rejected") {
 				t.Fatal(message)
+			}
+		})
+	}
+}
+
+func TestDiagnosticsClassifiesDaemonCommandFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, detail, status string
+	}{
+		{"missing or dangling socket", "Error: failed to connect to /Users/test/.codex/app-server-control/app-server-control.sock\n\nCaused by:\n    No such file or directory (os error 2)", "warning"},
+		{"refused macOS socket", "Error: failed to connect to /tmp/app-server-control.sock\n\nCaused by:\n    Connection refused (os error 61)", "warning"},
+		{"refused Linux socket", "Error: failed to connect to /tmp/app-server-control.sock\n\nCaused by:\n    Connection refused (os error 111)", "warning"},
+		{"permission denied", "Error: failed to connect to /tmp/app-server-control.sock\n\nCaused by:\n    Permission denied (os error 13)", "error"},
+		{"unsupported command", "error: unrecognized subcommand 'daemon'", "error"},
+		{"missing config", "Error: No such file or directory (os error 2)", "error"},
+		{"other socket", "Error: failed to connect to /tmp/other.sock\n\nCaused by:\n    No such file or directory (os error 2)", "error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("WORK_HUB_DIAGNOSTIC_DAEMON_ERROR", tc.detail)
+			var commands [][]string
+			report := diagnose(context.Background(), func(context.Context) (SessionClient, error) {
+				return &diagnosticSessions{account: `{"requiresOpenaiAuth":false}`}, nil
+			}, diagnosticCommand(t, &commands))
+			check := diagnosticCheck(t, report, "daemon")
+			if report.Status != tc.status || check.Status != tc.status || !strings.Contains(check.Message, tc.detail) {
+				t.Fatalf("wrong daemon diagnosis: %+v", report)
+			}
+			if tc.status == "warning" && (report.DaemonStatus != "stopped" || !strings.Contains(check.Advice, "codex app-server daemon start")) {
+				t.Fatalf("missing startup guidance: %+v", report)
+			}
+			if !reflect.DeepEqual(commands, [][]string{{"--version"}, {"app-server", "daemon", "version"}}) {
+				t.Fatal("diagnostics must not start or restart the daemon", commands)
 			}
 		})
 	}

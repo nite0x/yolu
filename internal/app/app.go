@@ -56,7 +56,13 @@ func openAppForExecution(dataDir, root string, remote *execution.Client) (*App, 
 		if binary, err := os.Executable(); err == nil {
 			sessions.Memory = memory.New(memory.BundledBinary(binary), env.DataDir, env.Store.SessionBindingsContext)
 		}
-		a.voice = codex.NewVoiceService(env.DataDir, codex.OpenLive)
+		a.voice = codex.NewVoiceService(env.DataDir, func(ctx context.Context) (codex.LiveClient, error) {
+			client, err := codex.OpenLive(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return codex.InspectPrompts(client, &sessions.PromptInspector, "voice", ""), nil
+		})
 		a.browser = newBrowserAccess(a)
 		projects.CheckWorktreeIdle = a.checkTerminalWorktree
 		projects.ReserveWorktree = a.reserveWorktree

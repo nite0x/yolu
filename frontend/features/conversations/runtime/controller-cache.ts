@@ -8,6 +8,7 @@ interface RetainedController {
 export function createControllerCache<T extends RetainedController>(
   limit: number,
   isActive: (value: T) => boolean,
+  onEvicted?: (value: T) => void,
 ) {
   const entries = new Map<string, {value: T; revision: number}>()
   let revision = 0
@@ -33,6 +34,7 @@ export function createControllerCache<T extends RetainedController>(
             continue
           entries.delete(key)
           entry.value.dispose()
+          onEvicted?.(entry.value)
         }
       }
     })().finally(() => {

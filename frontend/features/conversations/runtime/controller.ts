@@ -54,6 +54,7 @@ export class ChatController {
   private openingApproval = false;
   private defaultsRefreshPending = false;
   private defaultAgentLoaded = false;
+  private optionsReadyFor?: AgentProvider;
   private providerChosen = false;
   private draftExecution?: ChatOptions["draftExecution"];
   private lastCloudEnvironment = "";
@@ -168,7 +169,7 @@ export class ChatController {
     if (echo) this.update({entries: this.snapshot.entries.filter(e => e.id !== echo.entry.id)});
   }
   private base() { return `/api/sessions/${encodeURIComponent(this.snapshot.session!.id)}`; }
-  canSend = () => !this.options.readOnly && !this.snapshot.session?.archived && (!!this.snapshot.session || (this.snapshot.cloudEnvironment === undefined ? !this.snapshot.optionsLoading : !!this.snapshot.cloudEnvironment));
+  canSend = () => !this.options.readOnly && !this.snapshot.session?.archived && (!!this.snapshot.session || (this.snapshot.cloudEnvironment === undefined ? !this.snapshot.optionsLoading || this.optionsReadyFor === this.snapshot.provider : !!this.snapshot.cloudEnvironment));
   resume = async () => {
     if (!this.snapshot.session) return;
     const flags: {native_permissions?:boolean; allow_shared?:boolean} = {};
@@ -520,6 +521,9 @@ export class ChatController {
       const optionsPath = provider !== "codex" ? `/api/agents/chat-options?provider=${provider}` : "/api/codex/chat-options";
       const [catalog,context] = await Promise.all([this.options.readOnly ? Promise.resolve({models:[],modes:[]}) : this.options.request<{models:ChatModel[];modes:string[];defaults?:ConversationDefaults;capabilities?:ProviderCapabilities}>(optionsPath),this.snapshot.session ? this.options.request<ChatContext>(`${this.base()}/context`) : Promise.resolve(undefined)]);
       if (normalizeProvider(this.snapshot.session?.provider || this.snapshot.provider) !== provider) return;
+      // A retained draft can keep using its acknowledged provider options while
+      // they refresh. A different provider still waits for its first catalog.
+      this.optionsReadyFor = provider;
       this.update({models:catalog.models||[],modes:catalog.modes||[],defaults:("defaults" in catalog ? catalog.defaults : undefined)||{},capabilities:("capabilities" in catalog && catalog.capabilities) ? catalog.capabilities : defaultCapabilities(provider),context});
     } catch(error){if (normalizeProvider(this.snapshot.session?.provider || this.snapshot.provider) === provider) this.update({error:(error as Error).message});}
     finally{

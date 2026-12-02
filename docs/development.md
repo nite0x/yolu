@@ -174,6 +174,9 @@ retention, split panes, navigation, offline editing, approval recovery and narro
 layouts in Chromium. They do not send model requests. To use an existing Chromium
 installation, set `YOLU_BROWSER_EXECUTABLE` to its absolute path. Native title-bar
 commands and platform webview differences still require desktop verification.
+The suite runs at most two test files concurrently to bound the independent
+Chromium and backend processes, keeping operation deadlines and assertions intact
+on hosts with many logical CPUs.
 
 ### Desktop lifecycle checks
 

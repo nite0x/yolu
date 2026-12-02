@@ -117,6 +117,7 @@ func (h *environmentHub) connectLocked(e Environment) (*App, error) {
 		return nil, err
 	}
 	a.token = h.local.token
+	a.Sessions.InstructionStore = h.local.Sessions.InstructionStore
 	a.Execution.ReadOnlySessions = h.local.Execution.ReadOnlySessions
 	h.apps[e.ID] = a
 	return a, nil
@@ -224,6 +225,7 @@ func (h *environmentHub) addHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	h.entries = entries
 	a.token = h.local.token
+	a.Sessions.InstructionStore = h.local.Sessions.InstructionStore
 	a.Execution.ReadOnlySessions = h.local.Execution.ReadOnlySessions
 	h.apps[e.ID] = a
 	e.Connected = true

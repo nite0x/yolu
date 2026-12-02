@@ -83,10 +83,8 @@ func (a *Service) runSearchIndexer(ctx context.Context, index *conversationIndex
 	for {
 		index.mu.Lock()
 		index.busy = true
-		dirty := index.dirty
-		index.dirty = map[string]bool{}
 		index.mu.Unlock()
-		err := a.refreshSearchIndex(ctx, index, dirty)
+		err := a.refreshSearchIndex(ctx, index)
 		index.mu.Lock()
 		index.busy, index.error = false, err != nil
 		index.mu.Unlock()
@@ -127,7 +125,21 @@ func (a *Service) searchSources(ctx context.Context, cloudIdentity string, all b
 	return readable, sources, err
 }
 
-func (a *Service) refreshSearchIndex(ctx context.Context, index *conversationIndexer, dirty map[string]bool) error {
+func (a *Service) refreshSearchIndex(ctx context.Context, index *conversationIndexer) error {
+	index.mu.Lock()
+	dirty := index.dirty
+	index.dirty = map[string]bool{}
+	index.mu.Unlock()
+	defer func() {
+		// Only durable invalidations consume a marker. Merge skipped/failed work
+		// without overwriting turns that finished during this refresh. The next
+		// turn completion or periodic tick retries busy sessions without spinning.
+		index.mu.Lock()
+		for id := range dirty {
+			index.dirty[id] = true
+		}
+		index.mu.Unlock()
+	}()
 	var discoveryErr error
 	for _, archived := range []bool{false, true} {
 		if _, err := a.sessionCatalog(ctx, sessionScope{}, archived, false); err != nil {
@@ -152,6 +164,15 @@ func (a *Service) refreshSearchIndex(ctx context.Context, index *conversationInd
 	if err := index.store.RemoveMissing(ctx, inventory); err != nil {
 		return err
 	}
+	present := make(map[string]bool, len(inventory))
+	for _, source := range inventory {
+		present[source.ID] = true
+	}
+	for id := range dirty {
+		if !present[id] {
+			delete(dirty, id)
+		}
+	}
 	records, sources, err := a.searchSources(ctx, identity, false)
 	if err != nil {
 		return err
@@ -167,6 +188,7 @@ func (a *Service) refreshSearchIndex(ctx context.Context, index *conversationInd
 			if err := index.store.Invalidate(ctx, sources[i]); err != nil {
 				return err
 			}
+			delete(dirty, record.ID)
 		}
 		job, needed, err := index.store.Begin(ctx, sources[i], record.UpdatedAt)
 		if err != nil {

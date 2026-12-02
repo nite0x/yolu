@@ -128,6 +128,9 @@ func (a *Service) StartTurn(ctx context.Context, session string, input StartTurn
 	run.writeRoots = writableRoots(plan)
 	run.directoryRoots = uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...))
 	run.managedBindings = plan.ManagedBindings
+	if !plan.ManagedBindings || model.IsACPProvider(run.provider) {
+		run.state.Notice = a.unsupportedInstructionsNotice(ctx)
+	}
 	if err := a.publishRun(run); err != nil {
 		cancel()
 		return ChatState{}, 0, runAdmissionFailure(err)

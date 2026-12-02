@@ -2,6 +2,7 @@
    Elevation is reserved for temporary overlays and the composer.
    Loaded last on every page so it refines the per-feature stylesheets. */
 :root {
+  --yolu-pane-header-height: 36px;
   --yolu-pane-radius: 14px;
   --yolu-chip-radius: 9px;
   --yolu-shadow-ink: var(--yolu-foreground, #182a2b);
@@ -32,6 +33,15 @@ html[data-workhub-desktop] {
 html[data-workhub-desktop][data-workhub-platform=windows] {
   --workspace-pane-top-inset: 0px;
 }
+/* Native dragging is hit-tested over existing header space, without a bar. */
+[data-workhub-window-drag-hover] { cursor: default !important; }
+/* Opt-in, transient drag diagnostics. These overlays never receive input. */
+.workhub-drag-hotspots { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+.workhub-drag-hotspots > [data-drag-kind] { position: absolute; box-sizing: border-box; pointer-events: none; }
+.workhub-drag-hotspots [data-drag-kind=window] { color: var(--yolu-primary-ink, #173f3d); background: color-mix(in srgb, var(--yolu-primary, #1f5f5a) 22%, transparent); }
+.workhub-drag-hotspots [data-drag-kind=pane] { color: var(--yolu-foreground); background: color-mix(in srgb, var(--yolu-warning, #d98b21) 25%, transparent); }
+.workhub-drag-hotspots-legend { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--yolu-border); border-radius: 8px; background: var(--yolu-surface); color: var(--yolu-foreground); box-shadow: var(--yolu-elevation); font: 12px/1.4 var(--font-sans); }
+.workhub-drag-hotspots-legend > span { padding: 4px 6px; border-radius: 4px; }
 html[data-workhub-desktop][data-color-scheme="dark"] {
   --yolu-rail-canvas: #212121;
   --yolu-rail-selected: #383838;
@@ -142,10 +152,9 @@ input[type="search"][data-slot="input"]:focus-visible { background-image: none; 
 .session-browser-item[aria-pressed="true"] .session-browser-item-title { color: var(--yolu-primary-ink, #173f3d); }
 
 /* Conversation surface: open header, chat bubbles, floating composer. */
-.conversation-surface-header.chat-panel-header { padding: 6px 12px; border-bottom-color: color-mix(in srgb, var(--yolu-border, #e2e8e4) 70%, transparent); }
-.conversation-surface-header .chat-panel-toolbar .chat-panel-title { font-size: var(--yolu-font-size-body); letter-spacing: -.01em; }
+.conversation-surface-header .chat-panel-toolbar .chat-panel-title { font-size: var(--yolu-font-size-compact); letter-spacing: -.01em; }
 .conversation-surface-header .chat-status { border-radius: 999px; }
-.conversation-icon-button { width: 32px; height: 32px; min-width: 32px; border-radius: 8px; color: var(--yolu-secondary-ink, #435856); }
+.conversation-icon-button { border-radius: 8px; color: var(--yolu-secondary-ink, #435856); }
 .conversation-icon-button:hover { color: var(--yolu-foreground, #182a2b); }
 .assistant-chat-scope .aui-user-message-content { --muted: var(--yolu-selected, #dbe9e2); --composer-radius: 18px; }
 /* The composer's own border draws the entire edge, including its focus state. */

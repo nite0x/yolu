@@ -11,7 +11,7 @@ function setup(platform = 'macos', invoke = () => Promise.resolve()) {
   dom.window.__TAURI_INTERNALS__ = {invoke: (command, args) => {calls.push(command); requests.push({command,args}); return invoke(command,args);}};
   dom.window.eval(source(platform));
   dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
-  const mouse = (target, type = 'mousedown', options = {}) => target.dispatchEvent(new dom.window.MouseEvent(type, {bubbles:true, button:0, detail:1, ...options}));
+  const mouse = (target, type = 'mousedown', options = {}) => target.dispatchEvent(new dom.window.MouseEvent(type, {bubbles:true, button:0, detail:1, clientX:300, clientY:2, ...options}));
   return {dom, calls, requests, mouse, doc:dom.window.document};
 }
 
@@ -52,7 +52,7 @@ test('page iframe header drags through the host bridge without creating duplicat
     child.document.write('<body><div class="page-heading"><span>工作区</span><button>新建</button></div></body>');
     child.eval(source('macos'));
     child.document.dispatchEvent(new child.Event('DOMContentLoaded'));
-    child.document.querySelector('span').dispatchEvent(new child.MouseEvent('mousedown', {bubbles:true, button:0, detail:1}));
+    child.document.querySelector('span').dispatchEvent(new child.MouseEvent('mousedown', {bubbles:true, button:0, detail:1,clientX:300,clientY:2}));
     assert.deepEqual(calls, ['plugin:window|start_dragging']);
     assert.equal(child.document.querySelector('.workhub-window-drag'), null);
   } finally { dom.window.close(); }
@@ -79,6 +79,126 @@ test('sidebar blank space drags while brand menus and resize handles keep their 
     assert.deepEqual(calls,['plugin:window|start_dragging']);
     for (const target of sidebar.querySelectorAll('button,summary,[role]')) mouse(target);
     assert.equal(calls.length,1);
+  } finally {dom.window.close();}
+});
+
+for (const platform of ['macos', 'windows']) test(`${platform} top-20px blank space drags the window while text, controls and lower space do not`, () => {
+  const {dom,calls,mouse,doc} = setup(platform);
+  try {
+    calls.length = 0;
+    const surface = doc.createElement('section');
+    surface.innerHTML = '<header class="conversation-surface-header" data-no-window-drag><h2>Conversation</h2><button><svg></svg></button><span data-no-window-drag>Custom control</span></header><header class="pane-layout-header" data-no-window-drag><h2>Terminal</h2><button>Split</button></header><header class="right-panel-header"><h2>Resource</h2><button role="tab">File</button></header>';
+    doc.body.append(surface);
+    const rect = (left,top,right,bottom) => ({left,top,right,bottom,x:left,y:top,width:right-left,height:bottom-top});
+    for (const header of surface.querySelectorAll('header')) {
+      header.getBoundingClientRect = () => rect(0,0,500,44);
+      header.querySelector('h2').getBoundingClientRect = () => rect(12,10,160,30);
+      header.querySelector('button').getBoundingClientRect = () => rect(400,6,432,38);
+    }
+    surface.querySelector('span').getBoundingClientRect = () => rect(220,6,244,30);
+    let paneGestures = 0;
+    surface.addEventListener('pointerdown', () => paneGestures++);
+    const blank = {clientX:300,clientY:18};
+    for (const header of surface.querySelectorAll('header')) {
+      mouse(header, 'pointerdown', blank);
+      mouse(header, 'mousedown', blank);
+    }
+    assert.equal(paneGestures, 0);
+    assert.deepEqual(calls, Array(3).fill('plugin:window|start_dragging'));
+    for (const header of surface.querySelectorAll('header')) {
+      for (const point of [{clientX:100,clientY:16},{clientX:416,clientY:16},{clientX:300,clientY:20},{clientX:300,clientY:40}]) {
+        mouse(header, 'pointerdown', point);
+        mouse(header, 'mousedown', point);
+      }
+      mouse(header.querySelector('h2'), 'mousedown', {clientX:100,clientY:16});
+      mouse(header.querySelector('button'), 'mousedown', {clientX:416,clientY:16});
+    }
+    mouse(surface.querySelector('span'), 'mousedown', {clientX:230,clientY:16});
+    assert(paneGestures > 0, 'Text and lower-header gestures still reach the pane owner');
+    assert.equal(calls.length, 3);
+    const header = surface.querySelector('header');
+    mouse(header, 'mousedown', {...blank,detail:2,screenX:200,screenY:20});
+    mouse(header, 'mouseup', {...blank,detail:2,screenX:200,screenY:20});
+    assert.equal(calls.at(-1), 'plugin:window|internal_toggle_maximize');
+  } finally {dom.window.close();}
+});
+
+test('window dragging uses the global band across ordinary content and nested frame offsets', () => {
+  const {dom,doc,calls,mouse} = setup();
+  try {
+    const rect = (left,top,width,height) => ({left,top,right:left+width,bottom:top+height,x:left,y:top,width,height});
+    doc.body.getBoundingClientRect = () => rect(0,0,1000,700);
+    const blank = doc.createElement('div');
+    blank.getBoundingClientRect = () => rect(200,0,400,100);
+    doc.body.append(blank);
+    mouse(blank, 'mousedown', {clientX:300,clientY:18});
+    mouse(blank, 'mousedown', {clientX:300,clientY:20});
+    assert.deepEqual(calls, ['plugin:window|start_dragging'], 'Global blank space works without a header selector');
+    const frame = doc.createElement('iframe');
+    frame.src = 'http://127.0.0.1:12345/';
+    doc.body.append(frame);
+    let frameTop = 300;
+    frame.getBoundingClientRect = () => rect(200,frameTop,600,300);
+    const child = frame.contentWindow;
+    child.document.write('<body><header class="conversation-surface-header" data-no-window-drag></header></body>');
+    const header = child.document.querySelector('header');
+    header.getBoundingClientRect = () => rect(0,0,600,44);
+    child.eval(source('macos'));
+    child.document.dispatchEvent(new child.Event('DOMContentLoaded'));
+    const down = y => header.dispatchEvent(new child.MouseEvent('mousedown', {bubbles:true,button:0,detail:1,clientX:300,clientY:y}));
+    down(10);
+    assert.equal(calls.length,1, 'A lower pane never starts window dragging');
+    frameTop = 12;
+    down(10);
+    assert.equal(calls.length,1, 'Local y=10 plus frame y=12 is outside the global band');
+    down(6);
+    assert.equal(calls.length,2, 'The visible slice at global y=18 can drag the window');
+    const nested = child.document.createElement('iframe');
+    nested.src = 'http://127.0.0.1:12345/';
+    child.document.body.append(nested);
+    nested.getBoundingClientRect = () => rect(0,10,500,200);
+    const inner = nested.contentWindow;
+    inner.document.write('<body><header class="conversation-surface-header" data-no-window-drag></header></body>');
+    const nestedHeader = inner.document.querySelector('header');
+    nestedHeader.getBoundingClientRect = () => rect(0,0,500,44);
+    inner.eval(source('macos'));
+    inner.document.dispatchEvent(new inner.Event('DOMContentLoaded'));
+    nestedHeader.dispatchEvent(new inner.MouseEvent('mousedown', {bubbles:true,button:0,detail:1,clientX:300,clientY:1}));
+    assert.equal(calls.length,2, 'Nested frame origins accumulate to global y=23');
+  } finally {dom.window.close();}
+});
+
+test('drag hotspot diagnostics are opt-in, synchronize frames and toggle off without saved state', async () => {
+  const {dom,doc} = setup();
+  try {
+    const childFrame = doc.createElement('iframe');
+    childFrame.src = 'http://127.0.0.1:12345/';
+    doc.body.append(childFrame);
+    childFrame.getClientRects = () => [{width:800, height:600}];
+    const child = childFrame.contentWindow;
+    child.document.write('<body><header class="page-heading">Project</header></body>');
+    child.eval(source('macos'));
+    child.document.dispatchEvent(new child.Event('DOMContentLoaded'));
+    const toggle = (repeat = false) => child.document.dispatchEvent(new child.KeyboardEvent('keydown', {code:'KeyH',metaKey:true,altKey:true,bubbles:true,cancelable:true,repeat}));
+    assert.equal(doc.querySelector('.workhub-drag-hotspots'), null);
+    toggle();
+    for (const page of [doc, child.document]) {
+      assert(page.documentElement.hasAttribute('data-workhub-drag-hotspots'));
+      assert.equal(page.querySelector('.workhub-drag-hotspots').getAttribute('aria-hidden'), 'true');
+    }
+    assert(doc.querySelector('.workhub-drag-hotspots-legend'));
+    assert.equal(child.document.querySelector('.workhub-drag-hotspots-legend'), null);
+    const stableLayer = doc.querySelector('.workhub-drag-hotspots');
+    await new Promise(resolve => setTimeout(resolve, 550));
+    assert.equal(doc.querySelector('.workhub-drag-hotspots'), stableLayer, 'Unchanged geometry does not churn the native accessibility tree');
+    toggle(true);
+    assert(doc.documentElement.hasAttribute('data-workhub-drag-hotspots'));
+    toggle();
+    for (const page of [doc, child.document]) {
+      assert(!page.documentElement.hasAttribute('data-workhub-drag-hotspots'));
+      assert.equal(page.querySelector('.workhub-drag-hotspots'), null);
+    }
+    assert.equal(dom.window.localStorage.length, 0);
   } finally {dom.window.close();}
 });
 
@@ -192,7 +312,7 @@ test('Windows iframe dragging uses the host without mounting controls or a nativ
     child.document.write('<body><div class="page-heading">Workspace</div></body>');
     child.eval(source('windows'));
     child.document.dispatchEvent(new child.Event('DOMContentLoaded'));
-    child.document.querySelector('.page-heading').dispatchEvent(new child.MouseEvent('mousedown', {bubbles:true,button:0,detail:1}));
+    child.document.querySelector('.page-heading').dispatchEvent(new child.MouseEvent('mousedown', {bubbles:true,button:0,detail:1,clientX:300,clientY:2}));
     assert.equal(calls.at(-1), 'plugin:window|start_dragging');
     assert.equal(child.document.querySelector('.workhub-window-actions'), null);
     assert.equal(child.WorkHubDesktopWindow, undefined);

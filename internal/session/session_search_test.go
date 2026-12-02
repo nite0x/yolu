@@ -124,3 +124,107 @@ func TestACPHistoryPreservesLongVisibleTextForSearch(t *testing.T) {
 		t.Fatalf("long text search: %+v %v", matches, err)
 	}
 }
+
+// Keep UpdatedAt fixed: a retry must invalidate the cached revision rather than
+// accidentally succeeding through the provider's timestamp or ten-minute scan.
+func TestSearchDirtyMarkersSurviveBusyFailureAndConcurrentCompletion(t *testing.T) {
+	a := testApp(t)
+	ctx := context.Background()
+	directory := t.TempDir()
+	cache, err := search.Open(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cache.Close() }()
+	index := &conversationIndexer{store: cache, dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
+	text := "original searchable message"
+	var duringRead func()
+	a.openSessions = func(context.Context) (codex.SessionClient, error) {
+		return &fakeSessionClient{request: func(method string, params map[string]any) (any, error) {
+			record := codex.Session{ID: "fixed", Cwd: a.Execution.Root, UpdatedAt: 1, HistoryMode: "paginated"}
+			switch method {
+			case "thread/list":
+				if params["archived"] == true {
+					return codex.SessionPage{}, nil
+				}
+				return codex.SessionPage{Data: []codex.Session{record}}, nil
+			case "thread/read":
+				return map[string]any{"thread": record}, nil
+			case "thread/items/list":
+				if duringRead != nil {
+					duringRead()
+				}
+				return map[string]any{"data": []any{map[string]any{"turnId": "t", "item": map[string]any{"id": "m", "type": "agentMessage", "text": text}}}}, nil
+			default:
+				return nil, fmt.Errorf("unexpected method %s", method)
+			}
+		}}, nil
+	}
+	refresh := func() {
+		t.Helper()
+		if err := a.refreshSearchIndex(ctx, index); err != nil {
+			t.Fatal(err)
+		}
+	}
+	matches := func(query string) int {
+		t.Helper()
+		found, _, err := cache.Query(ctx, query, []search.Source{{ID: "fixed", Provider: "codex"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	refresh()
+	if matches("original") != 1 {
+		t.Fatal("fixture was not indexed")
+	}
+	text = "replacement searchable message"
+	run := &ChatRun{session: "fixed", state: ChatState{Busy: true}, cancel: func() {}, finished: make(chan struct{})}
+	if err := a.publishRun(run); err != nil {
+		t.Fatal(err)
+	}
+	index.dirty["fixed"] = true
+	refresh()
+	if !index.dirty["fixed"] || matches("replacement") != 0 {
+		t.Fatal("busy refresh consumed invalidation")
+	}
+	// Cancel before database inventory/invalidations can be persisted.
+	run.mu.Lock()
+	run.state.Busy = false
+	run.mu.Unlock()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := a.refreshSearchIndex(cancelled, index); err == nil {
+		t.Fatal("expected cancelled refresh")
+	}
+	if !index.dirty["fixed"] {
+		t.Fatal("failed refresh consumed invalidation")
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.refreshSearchIndex(ctx, index); err == nil {
+		t.Fatal("expected unavailable database to fail")
+	}
+	if !index.dirty["fixed"] {
+		t.Fatal("database failure consumed invalidation")
+	}
+	cache, err = search.Open(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index.store = cache
+	// A completion arriving after the snapshot must survive the current refresh.
+	duringRead = func() { index.mu.Lock(); index.dirty["fixed"] = true; index.mu.Unlock() }
+	refresh()
+	if !index.dirty["fixed"] || matches("replacement") != 1 || matches("original") != 0 {
+		t.Fatal("refresh lost a concurrent completion or failed to replace history")
+	}
+	duringRead = nil
+	text = "subsequent searchable message"
+	refresh()
+	if index.dirty["fixed"] || matches("subsequent") != 1 {
+		t.Fatal("retry did not consume the persisted invalidation")
+	}
+	a.chatRuntime.finishRun(run)
+}

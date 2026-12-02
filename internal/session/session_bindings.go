@@ -256,8 +256,6 @@ func (a *Service) neutralDirectory(ctx context.Context, key string) (string, err
 	return dir, nil
 }
 
-const managedDirectoryInstructions = "修改前请阅读实际工作目录中的 AGENTS.md，并在对应目录运行 Git、构建和测试。"
-
 func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key string) (executionContext, error) {
 	out := executionContext{bindings: []model.SessionProjectBinding{}}
 	if len(target.Bindings) > maxSessionBindings {
@@ -308,7 +306,6 @@ func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key
 	if model.IsACPProvider(model.NormalizeProvider(target.Provider)) {
 		out.plan.Title = model.ProviderName(target.Provider)
 	}
-	out.instructions = managedDirectoryInstructions
 	return out, nil
 }
 

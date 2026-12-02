@@ -44,3 +44,36 @@ test("panel teardown preserves native nodes and reading position for later pageh
   assert.equal(input.value, "unsaved draft")
   assert.equal(disconnects, 1)
 })
+
+test("panels discover incomplete and replaced containers without scanning message updates", async t => {
+  const dom = new JSDOM('<html data-workspace-conversation><body><div class="session-browser-body"><div class="session-browser-list"></div></div></body></html>', {
+    url:"http://localhost", runScripts:"outside-only", pretendToBeVisual:true,
+  })
+  const w = dom.window
+  t.after(() => {w.dispatchEvent(new w.Event("pagehide")); dom.window.close()})
+  let disconnects = 0
+  Object.assign(w, {ResizeObserver: class {observe() {} disconnect() {disconnects++}}})
+  w.eval(bundle)
+  ;(w as unknown as {Panels: {setupWorkspacePanels(): void}}).Panels.setupWorkspacePanels()
+  const settle = () => new Promise(resolve => setTimeout(resolve, 25))
+  const body = w.document.querySelector<HTMLElement>(".session-browser-body")!
+  body.insertAdjacentHTML("beforeend", '<div id="sessionBrowserResize"></div><div class="session-browser-detail"><div id="messages"></div></div>')
+  await settle()
+  assert.ok(body.querySelector(".ui-panels-host"))
+  const query = w.document.querySelectorAll.bind(w.document)
+  let scans = 0
+  w.document.querySelectorAll = ((selector: string) => {scans++; return query(selector)}) as typeof w.document.querySelectorAll
+  const message = w.document.getElementById("messages")!
+  for (let index = 0; index < 5; index++) {
+    message.innerHTML = `<p>Message ${index}</p>`
+    await settle()
+  }
+  assert.equal(scans, 0)
+  const replacement = w.document.createElement("div")
+  replacement.className = "session-browser-body"
+  replacement.innerHTML = '<div class="session-browser-list"></div><div id="sessionBrowserResize"></div><div class="session-browser-detail"></div>'
+  body.replaceWith(replacement)
+  await settle()
+  assert.equal(disconnects, 1)
+  assert.ok(replacement.querySelector(".ui-panels-host"))
+})

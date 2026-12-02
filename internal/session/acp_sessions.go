@@ -174,6 +174,7 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			run.fail(err.Error())
 			return
 		}
+		c = acp.InspectPrompts(c, &a.PromptInspector, run.session)
 		run.mu.Lock()
 		run.connection = c
 		run.mu.Unlock()

@@ -259,9 +259,21 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} handles creati
   await expect(editor).toHaveValue(firstDraft);
   await worktree.check();
   await expect(notice).toHaveCount(0);
-  const isolatedSend = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/sessions/new'));
+  const creationTraffic = [];
+  const relevantCreationRequest = request => /\/api\/(sessions\/new|projects\/[^/]+\/(git|worktrees))$/.test(new URL(request.url()).pathname);
+  page.on('response', response => {
+    if (relevantCreationRequest(response.request())) creationTraffic.push({path:new URL(response.url()).pathname, status:response.status()});
+  });
+  page.on('requestfailed', request => {
+    if (relevantCreationRequest(request)) creationTraffic.push({path:new URL(request.url()).pathname, failure:request.failure()});
+  });
+  const isolatedSend = page.waitForResponse(response => response.url().endsWith('/api/sessions/new'));
   await editor.press('Enter');
-  const isolated = await isolatedSend;
+  const isolated = await isolatedSend.catch(async error => {
+    t.diagnostic(JSON.stringify({creationTraffic, draft:await editor.inputValue(), worktree:await worktree.isChecked(), setup:await setup.innerText(), alerts:await draft.getByRole('alert').allTextContents()}));
+    throw error;
+  });
+  assert(isolated.ok(), await isolated.text());
   assert.notEqual(isolated.request().postDataJSON().cwd, app.repository);
   assert.equal(isolated.request().postDataJSON().project_id, app.project.id);
   assert.equal(isolated.request().postDataJSON().allow_shared, undefined);
@@ -357,7 +369,7 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
     await expect(draft.getByText(message, {exact:true})).toBeVisible();
     await expect(draft.getByText('正在发送…', {exact:true})).toBeVisible();
     await expect(setup).toBeHidden();
-    await expect(header.getByRole('button', {name:'选择工作目录'})).toBeDisabled();
+    await expect(header.getByRole('button', {name:'选择工作目录'})).toHaveCount(0);
     await screenshot('first-send');
   } finally {
     rejectSend();
@@ -440,13 +452,22 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   await expect(activeHeader).not.toHaveCSS('background-image', initialGradient);
   await page.evaluate(theme => window.YoluTheme.apply(theme), initialTheme);
   await expect(activeHeader).toHaveCSS('background-image', initialGradient);
+  const firstFrame = await page.locator(`iframe.workspace-page[data-test-session="${first}"]`).elementHandle();
+  const secondFrame = await page.locator(`iframe.workspace-page[data-test-session="${second}"]`).elementHandle();
   await page.getByRole('button', {name:'项目',exact:true}).click();
   await expect(page.locator('#workspaceRightPanel')).toBeVisible();
+  await expect(page.locator('.resource-view:not([hidden]) iframe').contentFrame().getByText('Browser fixture', {exact:true}).first()).toBeVisible();
   await page.getByRole('button', {name:'对话',exact:true}).click();
-  // Project navigation retains the split group in the resource workspace.
-  // Collapse its tabs to give both conversation readers their full width.
+  // The resource panel reduces the canvas below the two-pane minimum. Readers
+  // remain mounted in compact focus mode; collapsing restores both panes.
+  assert(await firstFrame.evaluate(frame => frame.isConnected));
+  assert(await secondFrame.evaluate(frame => frame.isConnected));
+  await expect(reader(first).locator('textarea.aui-composer-input')).toHaveValue('Keep the first draft');
+  await expect(reader(second).locator('textarea.aui-composer-input')).toHaveValue('Keep the second draft');
   await page.getByRole('button', {name:'收起右侧面板',exact:true}).click();
   await expect(page.locator('iframe.workspace-page:visible')).toHaveCount(2);
+  assert(await firstFrame.evaluate(frame => frame.isConnected && !frame.hidden));
+  assert(await secondFrame.evaluate(frame => frame.isConnected && !frame.hidden));
   await expect((await pane(first)).locator('textarea.aui-composer-input')).toHaveValue('Keep the first draft');
   // The backend is unchanged while the browser connection disappears.
   const failedSave = page.waitForEvent('requestfailed', {predicate:request => request.method() === 'POST' && request.url().includes('/api/conversation-drafts')});
@@ -486,11 +507,12 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
       const overlap = headerBox.bottom - viewport.getBoundingClientRect().top;
       return {
         headerGradient: getComputedStyle(header).backgroundImage.startsWith('linear-gradient('),
+        headerFades: /transparent|rgba\(0, 0, 0, 0\)/.test(getComputedStyle(header).backgroundImage),
         startsAtHeaderTop: overlap > 0 && Math.abs(overlap - headerBox.height) < 1,
         compensatesForOverlap: Math.abs(overlap - Number.parseFloat(getComputedStyle(viewport).paddingTop)) < 1,
       };
     });
-    const fullHeader = {headerGradient:true, startsAtHeaderTop:true, compensatesForOverlap:true};
+    const fullHeader = {headerGradient:true, headerFades:true, startsAtHeaderTop:true, compensatesForOverlap:true};
     await expect.poll(messageEdge).toEqual(fullHeader);
     await expect(workingDetails).toBeVisible();
     await expect(filesButton).toBeVisible();
@@ -527,7 +549,7 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
       assert.equal(canvas.x, toolbar.width);
     }
     await page.getByRole('button', {name:'项目',exact:true}).click();
-    const projectPage = page.frameLocator('iframe.resource-page-frame:visible');
+    const projectPage = page.locator('.resource-view:not([hidden]) iframe').contentFrame();
     await projectPage.getByRole('button', {name:'添加项目',exact:true}).click();
     const dialog = projectPage.locator('#projectDialog');
     await expect(dialog).toBeVisible();
@@ -593,9 +615,13 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   assert.match(session.cwd, /\/conversation-directories\/[a-f0-9]{64}$/);
   await expect(assistants.locator(`[data-conversation-session="${session.id}"]`)).toBeVisible();
   const assistant = await pane(session.id);
+  await assistant.locator('textarea.aui-composer-input').fill('Keep the assistant draft while checking resources');
+  const conversationURL = page.url();
   await assistant.getByRole('link', {name:'Open fixture worktree'}).click();
-  const details = page.frameLocator('iframe.resource-page-frame:visible');
+  const details = page.locator('.resource-view:not([hidden]) iframe').contentFrame();
   await expect(details.locator('#projectDetail')).toBeVisible();
+  assert.equal(page.url(), conversationURL);
+  await expect(assistant.locator('textarea.aui-composer-input')).toHaveValue('Keep the assistant draft while checking resources');
   await expect.poll(() => details.locator('body').evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('directory'))).toBe(app.repository);
   const card = details.locator(`[data-directory-path="${app.repository}"]`);
   await expect(card).toBeVisible();

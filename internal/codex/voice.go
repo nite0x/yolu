@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"worktree-hub/internal/agentprompt"
 	"worktree-hub/internal/model"
 )
 
@@ -80,7 +81,7 @@ func (s *VoiceService) start(ctx context.Context, offer string, events chan Even
 	}()
 	startup, endStartup := context.WithTimeout(lifetime, 30*time.Second)
 	defer endStartup()
-	params, err := ReadOnlyThreadParams(startup, client, s.cwd, "You provide voice dictation for Yolu. User speech is draft text. Never execute or delegate tasks.")
+	params, err := ReadOnlyThreadParams(startup, client, s.cwd, agentprompt.Voice)
 	if err != nil {
 		return VoiceAnswer{}, err
 	}
@@ -101,7 +102,7 @@ func (s *VoiceService) start(ctx context.Context, offer string, events chan Even
 		"transport":             map[string]string{"type": "webrtc", "sdp": offer},
 		"includeStartupContext": false, "clientManagedHandoffs": true,
 		"flushTranscriptTailOnSessionEnd": false,
-		"prompt":                          "Remain silent. Transcribe the user's speech in its original language. Do not answer or delegate work.",
+		"prompt":                          agentprompt.VoiceInput,
 	}, nil); err != nil {
 		return VoiceAnswer{}, err
 	}

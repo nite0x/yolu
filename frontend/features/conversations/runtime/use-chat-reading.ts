@@ -32,7 +32,35 @@ export function useChatReading(controller: ConversationReadingController, thread
     let initialized = false;
     let disposed = false;
     const visible = () => !disposed && viewport.isConnected && !!viewport.ownerDocument.documentElement && !viewport.ownerDocument.documentElement.hasAttribute('data-workspace-inactive') && !viewport.closest('[hidden]') && (typeof viewport.checkVisibility !== 'function' || viewport.checkVisibility());
-    const messages = () => [...viewport.querySelectorAll<HTMLElement>('[data-chat-message-id]')];
+    let messageIndex: {nodes: HTMLElement[]; byID: Map<string, HTMLElement>} | undefined;
+    const messages = () => {
+      if (!messageIndex) {
+        const nodes = [...viewport.querySelectorAll<HTMLElement>('[data-chat-message-id]')];
+        messageIndex = {nodes, byID: new Map(nodes.map(node => [node.dataset.chatMessageId!, node]))};
+      }
+      return messageIndex;
+    };
+    // Message roots are in reading order. Probe their live geometry without
+    // measuring every preceding message on each scroll through a long thread.
+    const firstVisibleMessage = (top: number) => {
+      const {nodes} = messages();
+      let start = 0, end = nodes.length;
+      while (start < end) {
+        const middle = (start + end) >>> 1;
+        if (nodes[middle].getBoundingClientRect().bottom > top) end = middle;
+        else start = middle + 1;
+      }
+      return nodes[start];
+    };
+    let latestEntries: readonly unknown[] | undefined, latestLiveEntries: readonly unknown[] | undefined, latest = "";
+    const latestMessage = () => {
+      const state = controller.getReadingSnapshot();
+      if (state.entries !== latestEntries || state.liveEntries !== latestLiveEntries) {
+        latestEntries = state.entries; latestLiveEntries = state.liveEntries;
+        latest = controller.latestMessage();
+      }
+      return latest;
+    };
     // Anchor to the readable edge below the header, including for saved offsets.
     const readingTop = () => viewport.getBoundingClientRect().top + (Number.parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0);
     const loadEarlier = () => {
@@ -53,8 +81,8 @@ export function useChatReading(controller: ConversationReadingController, thread
       if (restoring || !initialized || !visible()) return;
       const bottom = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 80;
       const top = readingTop();
-      const anchor = messages().find(node => node.getBoundingClientRect().bottom > top);
-      controller.reading = {top: viewport.scrollTop, bottom, anchor: anchor?.dataset.chatMessageId || "", offset: anchor ? anchor.getBoundingClientRect().top - top : 0, latest: bottom ? controller.latestMessage() : controller.reading.latest};
+      const anchor = firstVisibleMessage(top);
+      controller.reading = {top: viewport.scrollTop, bottom, anchor: anchor?.dataset.chatMessageId || "", offset: anchor ? anchor.getBoundingClientRect().top - top : 0, latest: bottom ? latestMessage() : controller.reading.latest};
       controller.readingChanged();
     };
     const onScroll = () => { record(); loadEarlier(); };
@@ -63,13 +91,13 @@ export function useChatReading(controller: ConversationReadingController, thread
       if (!visible()) return;
       syncHeaderHeight();
       const saved = controller.reading;
-      const anchor = messages().find(node => node.dataset.chatMessageId === saved.anchor);
+      const anchor = !saved.bottom && saved.anchor ? messages().byID.get(saved.anchor) : undefined;
       restoring = true;
       viewport.scrollTop = saved.bottom ? viewport.scrollHeight : anchor ? viewport.scrollTop + anchor.getBoundingClientRect().top - readingTop() - saved.offset : saved.top;
       restoring = false;
       if (!controller.opening) {
         initialized = true;
-        if (saved.bottom) saved.latest = controller.latestMessage();
+        if (saved.bottom) saved.latest = latestMessage();
       }
       loadEarlier();
     };
@@ -79,8 +107,11 @@ export function useChatReading(controller: ConversationReadingController, thread
       if (detail?.phase === 'before') record();
       else if (detail?.visible) schedule();
     };
-    const observer = new MutationObserver(schedule);
-    observer.observe(viewport.querySelector('[data-slot="aui_message-group"]') || viewport, {childList: true, subtree: true, characterData: true});
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.type !== 'characterData')) messageIndex = undefined;
+      schedule();
+    });
+    observer.observe(viewport.querySelector('[data-slot="aui_message-group"]') || viewport, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-chat-message-id']});
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
     if (header) resize?.observe(header, {box: 'border-box'});
     resize?.observe(viewport);

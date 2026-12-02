@@ -262,29 +262,45 @@ func TestManageSessionsRenamesPinsArchivesAndRestores(t *testing.T) {
 	}
 }
 
+type forkControlLive struct {
+	*fakeLiveClient
+	request *fakeSessionClient
+	closed  bool
+}
+
+func (c *forkControlLive) Call(ctx context.Context, method string, params, out any) error {
+	return c.request.Call(method, params, out)
+}
+
+func (c *forkControlLive) Close() { c.closed = true }
+
 func TestForkPreservesDirectorySnapshotAndIsIdempotent(t *testing.T) {
-	a, _, _, _ := chatFixture(t)
+	a, _, base, _ := chatFixture(t)
 	forks := 0
 	if err := a.Execution.Store.SaveSessionDirectories("session", []string{"/extra"}); err != nil {
 		t.Fatal(err)
 	}
-	a.openSessions = func(context.Context) (codex.SessionClient, error) {
-		return &fakeSessionClient{request: func(method string, p map[string]any) (any, error) {
-			switch method {
-			case "thread/read":
-				return map[string]any{"thread": codex.Session{ID: "session", Cwd: "/repo"}}, nil
-			case "thread/fork":
-				forks++
-				if p["lastTurnId"] != "completed-turn" || p["deferGoalContinuation"] != true {
-					t.Fatal(p)
-				}
-				return map[string]any{"thread": codex.Session{ID: "forked", Cwd: "/repo"}}, nil
-			case "thread/name/set":
-				return map[string]any{}, nil
-			default:
-				return nil, fmt.Errorf("unexpected call %s", method)
+	// The retained metadata process may inspect the parent but must never
+	// fork/load a writer that the independent chat runtime needs to resume.
+	fakeSessions(a, map[string]codex.Session{"session": {ID: "session", Cwd: "/repo"}})
+	live := &forkControlLive{fakeLiveClient: base, request: &fakeSessionClient{request: func(method string, p map[string]any) (any, error) {
+		switch method {
+		case "thread/fork":
+			forks++
+			if p["lastTurnId"] != "completed-turn" || p["deferGoalContinuation"] != true {
+				t.Fatal(p)
 			}
-		}}, nil
+			return map[string]any{"thread": codex.Session{ID: "forked", Cwd: "/repo"}}, nil
+		case "thread/name/set":
+			return map[string]any{}, nil
+		default:
+			return nil, fmt.Errorf("unexpected call %s", method)
+		}
+	}}}
+	opens := 0
+	a.openLive = func(context.Context) (codex.LiveClient, error) {
+		opens++
+		return live, nil
 	}
 	payload := map[string]any{"action": "fork", "request_id": "fork-request", "turn_id": "completed-turn"}
 	for i := 0; i < 2; i++ {
@@ -292,8 +308,8 @@ func TestForkPreservesDirectorySnapshotAndIsIdempotent(t *testing.T) {
 			t.Fatalf("%d %s", code, raw)
 		}
 	}
-	if forks != 1 {
-		t.Fatal("duplicate fork", forks)
+	if forks != 1 || opens != 1 || !live.closed {
+		t.Fatal("wrong fork lifecycle", forks, opens, live.closed)
 	}
 	forked, _ := a.Execution.Store.Session("forked")
 	if !reflect.DeepEqual(forked.AdditionalDirectories, []string{"/extra"}) {

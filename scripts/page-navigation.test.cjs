@@ -21,7 +21,7 @@ function harness(t, hash = '#/projects', {desktop = false, listWidth, width = 18
     w.localStorage.setItem('workhub:sidebar-collapsed:v1','false');
     w.localStorage.setItem('workhub:sidebar-width:v1','360');
   }
-  const layouts = [], splitters = [], chrome = [];
+  const layouts = [], splitters = [], chrome = [], rightPanels = [];
   const search = { openers: [], visits: [], options: [] };
   w.eval(fs.readFileSync(path.join(root,'ui/page-layout.js'),'utf8') + '\nwindow.WorkHubLayout = WorkHubLayout;');
   const realLayout = w.WorkHubLayout;
@@ -40,6 +40,10 @@ function harness(t, hash = '#/projects', {desktop = false, listWidth, width = 18
       };
     },
     conversationDefaults:{get() {return 'ui';},set() {}},
+    rightPanel: {
+      ...realLayout.rightPanel,
+      render(container, props) {rightPanels.push(props); realLayout.rightPanel.render(container, props);},
+    },
     paneLayout: {
       ...realPaneLayout,
       render(container, props) {
@@ -66,7 +70,7 @@ function harness(t, hash = '#/projects', {desktop = false, listWidth, width = 18
   };
   const workspace = () => w.document.getElementById('page-workspace');
   if (workspace()) ready(workspace());
-  return {w,frames,send,ready,messages,layouts,chrome,requests,splitters,search,get workspace(){return workspace();},nav:() => w.document.querySelector('.workspace-navigation-frame')};
+  return {w,frames,send,ready,messages,layouts,chrome,rightPanels,requests,splitters,search,get workspace(){return workspace();},nav:() => w.document.querySelector('.workspace-navigation-frame')};
 }
 const conversation = id => ({route:'/sessions',environment:'local',title:id,conversation:{scope:{kind:'all'},selected:id,pane:'detail'}});
 const open = (h,snapshot,placement) => {
@@ -88,6 +92,26 @@ const openMain = (h, snapshot) => {
   button.click();
   if (h.workspace && !h.messages.has(h.workspace)) h.ready(h.workspace);
 };
+
+test('unrelated layout refreshes retain resource renders while overlay and tab changes still update them', t => {
+  const h = harness(t);
+  open(h, conversation('one'));
+  open(h, {route:'/projects',environment:'local',title:'Projects'});
+  const frame = h.w.document.querySelector('.resource-page-frame');
+  assert(frame);
+  const count = h.rightPanels.length;
+  for (let index = 0; index < 5; index++) h.w.dispatchEvent(new h.w.Event('resize'));
+  assert.equal(h.rightPanels.length, count);
+  assert.equal(h.w.document.querySelector('.resource-page-frame'), frame);
+  Object.defineProperty(h.w, 'innerWidth', {value:700,configurable:true});
+  h.w.dispatchEvent(new h.w.Event('resize'));
+  assert.equal(h.rightPanels.length, count + 1);
+  assert.equal(h.rightPanels.at(-1).overlay, true);
+  assert.equal(h.w.document.querySelector('.resource-page-frame'), frame);
+  h.w.document.querySelector('.right-panel-tab-close').click();
+  assert.equal(h.rightPanels.length, count + 2);
+  assert.equal(h.rightPanels.at(-1).state.tabs.length, 0);
+});
 
 test('global search opens from the visible workspace page or a focused conversation and keeps the result environment', t => {
   const h = harness(t);

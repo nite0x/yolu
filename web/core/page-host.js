@@ -101,9 +101,13 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const persistence = layoutEngine.createPersistence({
     context: 'default',
     debounceMs: 250,
-    onSaveStateChange: state => {
+    onSaveStateChange: (state, copies) => {
       layoutSaveStatus.hidden = state === 'saved';
-      layoutSaveText.textContent = state === 'retrying' ? uiText("布局已保存在本机，正在重试同步") : uiText("布局仅保存在本机，同步失败");
+      layoutSaveText.textContent = copies.localSaved
+        ? state === 'retrying' ? uiText("布局已保存在本机，正在重试同步") : uiText("布局仅保存在本机，同步失败")
+        : copies.remoteSaved
+          ? state === 'retrying' ? uiText("布局已同步，正在重试本机保存") : uiText("布局已同步，本机保存失败")
+          : state === 'retrying' ? uiText("布局尚未保存，正在重试") : uiText("布局保存失败，请重试");
       layoutSaveRetry.hidden = state !== 'failed';
     },
     saveRemote: async (context, payload, saveOptions) => {
@@ -405,6 +409,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     return workspace;
   }
 
+  let renderedRightPanelState, renderedRightPanelOverlay;
   function renderRightPanel() {
     const state = rightPanelStore.getState();
     if (state.open) ensureRightPanelResize();
@@ -417,6 +422,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     document.body.toggleAttribute('data-right-panel-overlay', state.open && overlay);
     rightPanelContainer.hidden = !state.open;
     rightPanelResize.hidden = !state.open || overlay || state.displayMode === 'focus';
+    // Pane focus and geometry changes still update the host styles above, but
+    // unchanged resource tabs do not need another synchronous React render.
+    if (state === renderedRightPanelState && overlay === renderedRightPanelOverlay) return;
     rightPanelEngine.render(
       rightPanelContainer,
       {
@@ -477,6 +485,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
             },
           },
     );
+    renderedRightPanelState = state;
+    renderedRightPanelOverlay = overlay;
   }
 
   function openRightFileTab(snapshot) {

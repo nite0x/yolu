@@ -159,9 +159,13 @@ export function mountTerminalPage() {
     if (!value || typeof value !== "object" || Array.isArray(value) || Object.values(value).some(v => typeof v !== "string")) throw new Error(uiText("环境变量需要填写 JSON 对象，例如 {\"NAME\":\"value\"}"))
     return value as Record<string, string>
   }
+  let terminalRowsKey = ""
   function showRows() {
-    const list = element("terminalList"); list.replaceChildren()
     const filtered = rows.filter(row => !projectSelect.value || row.project_id === projectSelect.value)
+    const key = JSON.stringify([saved.environment, filtered.map(row => [row.id, row.name, row.project_id, row.session_id, row.binding_id, row.cwd, row.state, row.attached, row.exit_code])])
+    if (key === terminalRowsKey) return
+    terminalRowsKey = key
+    const list = element("terminalList"); list.replaceChildren()
     element("terminalExisting").hidden = !filtered.length
     element("terminalExistingSummary").textContent = uiText("已有终端 · {0}", filtered.length)
     if (!filtered.length) {const p = document.createElement("p"); p.className = "terminal-help"; p.textContent = uiText("暂无终端。"); list.append(p)}

@@ -46,9 +46,9 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} runs the Cursor
  await expect(pane.getByRole('group',{name:'对话引擎',exact:true}).getByRole('radio',{name:'Cursor',exact:true})).toBeChecked();
  await pane.getByRole('button',{name:'关闭设置',exact:true}).click();
  const editor=()=>pane.locator('textarea.aui-composer-input');
- const creation=page.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&r.url().endsWith('/api/sessions/new'));
+ const creation=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/sessions/new'));
  await editor().fill('Cursor integration [approval]');await editor().press('Enter');
- const response=await creation;assert.equal(response.request().postDataJSON().provider,'cursor');
+ const response=await creation;assert(response.ok(),await response.text());assert.equal(response.request().postDataJSON().provider,'cursor');
  const created=(await response.json()).session;assert.notEqual(created.cwd,app.repository);
  pane=page.frameLocator('iframe.workspace-page:visible');
  await expect(pane.getByText('Run fixture command',{exact:true})).toBeVisible();

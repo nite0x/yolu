@@ -20,6 +20,9 @@ function menuKey(node: Element) {
 type Choice = { value: string; label: string; group: string; disabled: boolean }
 type SelectModel = { label: string; value: string; disabled: boolean; hidden: boolean; required: boolean; description?: string; choices: Choice[] }
 type Mounted = { host: HTMLElement; root: Root; signature: string; dispose?: () => void }
+const selectSelector = "select[data-searchable-select], #gitWorktree, #gitSwitch, #gitMergeSource, #gitBranchSource, #gitFFLocal, #gitFFSource, #worktreeSource, #worktreeExisting"
+const menuSelector = "details.workspace-more, details.workspace-action-menu, details.project-more, details.session-item-menu, details.workspace-filter-more"
+const controlSelector = `${selectSelector}, ${menuSelector}`
 
 function selectModel(source: HTMLSelectElement): SelectModel {
   const label = source.labels?.[0]?.cloneNode(true) as HTMLElement | undefined
@@ -120,7 +123,7 @@ export function setupWorkspaceInteractions() {
     for (const collection of [selects, menus]) for (const [source, entry] of collection) if (!source.isConnected) {
       entry.dispose?.(); entry.root.unmount(); entry.host.remove(); collection.delete(source as never)
     }
-    for (const source of document.querySelectorAll<HTMLSelectElement>("select[data-searchable-select], #gitWorktree, #gitSwitch, #gitMergeSource, #gitBranchSource, #gitFFLocal, #gitFFSource, #worktreeSource, #worktreeExisting")) {
+    for (const source of document.querySelectorAll<HTMLSelectElement>(selectSelector)) {
       if (!source.id) continue
       let entry = selects.get(source)
       if (!entry) {
@@ -139,7 +142,7 @@ export function setupWorkspaceInteractions() {
       const model = selectModel(source), signature = JSON.stringify(model)
       if (entry.signature !== signature) { entry.signature = signature; entry.root.render(<SearchableSelect source={source} model={model} />) }
     }
-    for (const source of document.querySelectorAll<HTMLDetailsElement>("details.workspace-more, details.workspace-action-menu, details.project-more, details.session-item-menu, details.workspace-filter-more")) {
+    for (const source of document.querySelectorAll<HTMLDetailsElement>(menuSelector)) {
       if (!source.querySelector("button") || source.querySelector("input,select,textarea")) continue
       let entry = menus.get(source)
       if (!entry) {
@@ -154,7 +157,20 @@ export function setupWorkspaceInteractions() {
       if (entry.signature !== signature) { entry.signature = signature; entry.root.render(<ActionMenu source={source} label={label} iconOnly={!!summary?.querySelector("svg") && (!!summary.querySelector(".sr-only") || !summary.textContent?.trim())} />) }
     }
   }
-  const observer = new MutationObserver(schedule)
+  const containsControl = (node: Node) => node instanceof Element && (node.matches(controlSelector) || !!node.querySelector(controlSelector))
+  const observer = new MutationObserver(records => {
+    // Message rendering and enhancement portals mutate the same document. They
+    // do not change native controls, so avoid scanning every form for them.
+    const relevant = records.some(record => {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement
+      if (target?.closest(controlSelector)) return true
+      const label = target?.closest<HTMLLabelElement>("label")
+      if (label?.control instanceof HTMLSelectElement && label.control.matches(selectSelector)) return true
+      if (record.type === "attributes") return !!target?.querySelector(controlSelector)
+      return [...record.addedNodes, ...record.removedNodes].some(containsControl)
+    })
+    if (relevant || [...selects.keys(), ...menus.keys()].some(source => !source.isConnected)) schedule()
+  })
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "hidden", "open", "required", "selected", "aria-label", "aria-describedby"] })
   flushSync(sync)
   window.addEventListener("pagehide", () => { disposed = true; observer.disconnect(); for (const collection of [selects, menus]) for (const entry of collection.values()) { entry.dispose?.(); entry.root.unmount() } selects.clear(); menus.clear() }, { once: true })

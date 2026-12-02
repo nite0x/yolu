@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/httpx"
@@ -122,6 +123,17 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 				httpx.DbError(w, err)
 				return
 			}
+			// Forking loads the new thread and acquires its writer lock. Keep
+			// that ownership in the same runtime used for subsequent chat turns;
+			// closing a metadata-pool lease would leave its process holding it.
+			forkCtx, cancelFork := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancelFork()
+			forkClient, err := a.openLive(forkCtx)
+			if err != nil {
+				httpx.WriteError(w, 503, err.Error())
+				return
+			}
+			defer forkClient.Close()
 			if err := a.Execution.Store.ReserveCreation(r.Context(), key, input.TurnID); err != nil {
 				httpx.DbError(w, err)
 				return
@@ -134,7 +146,7 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 			var result struct {
 				Thread codex.Session `json:"thread"`
 			}
-			if err := c.Call(method, params, &result); err != nil || result.Thread.ID == "" {
+			if err := forkClient.Call(forkCtx, method, params, &result); err != nil || result.Thread.ID == "" {
 				httpx.WriteError(w, 503, "分叉结果未确认，请先刷新对话列表检查")
 				return
 			}
@@ -147,7 +159,7 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 				base = []rune("对话")
 			}
 			result.Thread.Name = string(base[:min(155, len(base))]) + " · 分叉"
-			if err := c.Call("thread/name/set", map[string]any{"threadId": result.Thread.ID, "name": result.Thread.Name}, &struct{}{}); err != nil {
+			if err := forkClient.Call(forkCtx, "thread/name/set", map[string]any{"threadId": result.Thread.ID, "name": result.Thread.Name}, &struct{}{}); err != nil {
 				result.Thread.Name = ""
 			}
 			managed, err := a.Execution.Store.SessionBindingsManaged(record.ID)

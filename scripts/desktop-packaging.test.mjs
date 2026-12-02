@@ -109,3 +109,9 @@ test('signed release packaging requires committed source and an optimized build'
   assert.throws(() => validateReleaseSource({ ...plan, debug: true }, ''), /cannot use --debug/);
   assert.doesNotThrow(() => validateReleaseSource({ requireSigning: false, debug: true }, ' M README.md'));
 });
+
+// The native host otherwise consumes OS file drops before the iframe composer.
+test('main webview delegates file drops to the shared HTML composer', () => {
+  const source = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8');
+  assert.match(source, /WebviewWindowBuilder::new\(app, "main"[\s\S]*?\.disable_drag_drop_handler\(\)/);
+});

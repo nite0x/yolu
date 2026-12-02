@@ -24,6 +24,7 @@ func (a *Service) startCodexSession(startup context.Context, key, fingerprint st
 		cancel()
 		return nil, 503, err
 	}
+	c = a.inspectPromptClient(c, "conversation", "")
 	keep := false
 	defer func() {
 		if !keep {
@@ -60,9 +61,6 @@ func (a *Service) startCodexSession(startup context.Context, key, fingerprint st
 	if err := a.configureCodexThread(startup, c, params, plan, input.Settings.Permission); err != nil {
 		return nil, 409, err
 	}
-	if execution.instructions != "" && !plan.YoluAssistant {
-		params["developerInstructions"] = codexDirectoryInstructions(execution.instructions) + "\n" + chatQuestionInstructions
-	}
 	memoryGrant := a.configureCodexMemory(ctx, params, plan, input.Settings, input.Text)
 	defer func() {
 		if !keep {
@@ -93,27 +91,12 @@ func (a *Service) startCodexSession(startup context.Context, key, fingerprint st
 	}
 	s.Cwd = plan.Cwd
 	s.Name = sessionName(s)
-	initialTitle, titleNotice := false, ""
-	// This runs exactly once, before the new thread is exposed to Yolu's
-	// rename controls. Never retry an uncertain name write on subsequent turns.
-	if s.Name == "" {
-		if name := initialSessionTitle(input.Text); name != "" {
-			if err := c.Call(requestCtx, "thread/name/set", map[string]any{"threadId": s.ID, "name": name}, &struct{}{}); err == nil {
-				s.Name, initialTitle = name, true
-			} else {
-				titleNotice = "对话已创建，初始标题同步未确认，请刷新核对或手动重命名。"
-			}
-		}
-	}
 	if s.CreatedAt == 0 {
 		s.CreatedAt = time.Now().Unix()
 	}
 	s.UpdatedAt = s.CreatedAt
 	record := model.Session{
 		ID: s.ID, Name: s.Name, Cwd: s.Cwd, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, Source: "workbench", Permission: input.Settings.Permission, YoluAssistant: plan.YoluAssistant,
-	}
-	if initialTitle {
-		record.TitleSource = "initial"
 	}
 	if err := a.Execution.Store.SaveCreatedSession(ctx, key, record, execution.bindings); err != nil {
 		return nil, 500, err
@@ -122,7 +105,7 @@ func (a *Service) startCodexSession(startup context.Context, key, fingerprint st
 	if err != nil {
 		return nil, 500, err
 	}
-	run := &ChatRun{session: s.ID, cwd: s.Cwd, connection: c, cancel: cancel, finished: make(chan struct{}), state: ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}, Notice: titleNotice}}
+	run := &ChatRun{session: s.ID, cwd: s.Cwd, connection: c, cancel: cancel, finished: make(chan struct{}), state: ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}}}
 	run.settings = input.Settings
 	run.writeRoots = writableRoots(plan)
 	run.directoryRoots = uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...))
@@ -161,6 +144,9 @@ func (a *Service) driveCodexTurn(ctx context.Context, run *ChatRun, plan model.L
 	var err error
 	if c == nil {
 		c, err = a.openLive(ctx)
+		if err == nil {
+			c = a.inspectPromptClient(c, "conversation", run.session)
+		}
 	}
 	if err != nil {
 		run.fail(err.Error())
@@ -347,7 +333,7 @@ func (a *Service) driveCodexTurn(ctx context.Context, run *ChatRun, plan model.L
 		resumed.ChatContext.ServiceTier = run.settings.ServiceTier
 	}
 	if plan.ManagedBindings {
-		addCodexDirectoryContext(params, plan.Bindings)
+		addCodexDirectoryContext(params, plan.Bindings, effectivePermission)
 		params["runtimeWorkspaceRoots"] = uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...))
 		if effectivePermission == "full" {
 			setTurnPermissions(params, "full", writableRoots(plan))

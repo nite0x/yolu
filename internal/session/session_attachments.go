@@ -3,6 +3,7 @@ package session
 import (
 	"net/http"
 
+	"worktree-hub/internal/agentprompt"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/httpx"
 )
@@ -25,5 +26,5 @@ func (a *Service) UploadAttachmentHandler(w http.ResponseWriter, r *http.Request
 		httpx.WriteError(w, 400, "附件保存失败："+err.Error())
 		return
 	}
-	httpx.WriteJSON(w, 200, map[string]string{"path": path})
+	httpx.WriteJSON(w, 200, map[string]string{"path": path, "text": agentprompt.FormatAttachment(input.Name, path)})
 }

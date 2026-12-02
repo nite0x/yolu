@@ -3,6 +3,10 @@ package session
 import "net/http"
 
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/settings/agent-instructions", s.AgentInstructionsHandler)
+	mux.HandleFunc("PUT /api/settings/agent-instructions", s.AgentInstructionsHandler)
+	mux.HandleFunc("GET /api/agent-prompts", s.AgentPromptsHandler)
+	mux.HandleFunc("POST /api/agent-prompts/preview", s.AgentPromptPreviewHandler)
 	mux.HandleFunc("GET /api/settings/default-agent", s.DefaultAgentHandler)
 	mux.HandleFunc("PUT /api/settings/default-agent", s.DefaultAgentHandler)
 	mux.HandleFunc("GET /api/settings/codex", s.CodexDiagnosticsHandler)

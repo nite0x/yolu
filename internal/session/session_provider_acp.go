@@ -28,6 +28,7 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 		return nil, 503, err
 	}
 	keep := false
+	c = acp.InspectPrompts(c, &a.PromptInspector, "")
 	defer func() {
 		if !keep {
 			c.Close()
@@ -43,13 +44,6 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 	}
 	if len(plan.AdditionalDirectories) > 0 {
 		params["additionalDirectories"] = plan.AdditionalDirectories
-	}
-	if execution.instructions != "" && provider == model.ProviderAgy {
-		params["_meta"] = map[string]any{
-			"antigravity": map[string]any{
-				"systemPrompt": map[string]any{"append": execution.instructions},
-			},
-		}
 	}
 	var setup acp.SessionSetupResult
 	// Antigravity boots its backend and fetches cloud account/model information
@@ -96,6 +90,7 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 		state:      ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}},
 	}
 	run.writeRoots = writableRoots(plan)
+	run.state.Notice = a.unsupportedInstructionsNotice(ctx)
 	if err := a.publishRun(run); err != nil {
 		return nil, 503, err
 	}

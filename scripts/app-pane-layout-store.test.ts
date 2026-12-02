@@ -408,3 +408,61 @@ test("bounded save failures can be retried after network recovery without editin
   assert.equal(states.at(-1),"saved")
   persistence.dispose()
 })
+
+test("quota failures report actual copies and retry local writes after remote recovery", async t => {
+  const storage = new Map<string, string>()
+  let quotaExceeded = true, offline = true, localAttempts = 0, remoteAttempts = 0
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  Object.defineProperty(globalThis, "localStorage", {configurable:true, value:{
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      localAttempts++
+      if (quotaExceeded) throw new DOMException("Quota exceeded", "QuotaExceededError")
+      storage.set(key, value)
+    },
+  }})
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else Reflect.deleteProperty(globalThis, "localStorage")
+  })
+  const states: {state:string; localSaved:boolean; remoteSaved:boolean}[] = []
+  const persistence = createPaneLayoutPersistence({
+    debounceMs:0, retryDelaysMs:[],
+    saveRemote:async () => {remoteAttempts++; if (offline) throw new Error("offline")},
+    onSaveStateChange:(state, copies) => states.push({state, ...copies}),
+  })
+  t.after(() => persistence.dispose())
+  persistence.scheduleSave(createInitialLayout({type:"empty"}, "quota"))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(states.at(-1), {state:"failed", localSaved:false, remoteSaved:false})
+  offline = false
+  persistence.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(states.at(-1), {state:"failed", localSaved:false, remoteSaved:true})
+  quotaExceeded = false
+  persistence.retry()
+  assert.deepEqual(states.at(-1), {state:"saved", localSaved:true, remoteSaved:true})
+  assert.equal(localAttempts, 3)
+  assert.equal(remoteAttempts, 2, "retrying the local copy must not resend an acknowledged remote copy")
+  assert.equal(JSON.parse(storage.get(layoutStorageKey("default"))!).layout.activePaneId, "quota")
+})
+
+test("local-only failures retry automatically and bootstrap restores do not imply local saves", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]})
+  let attempts = 0
+  const local: string[] = []
+  const states: string[] = []
+  const layout = createInitialLayout({type:"empty"}, "bootstrap")
+  const persistence = createPaneLayoutPersistence({
+    debounceMs:0, retryDelaysMs:[10], readLocal:() => null,
+    writeLocal:(_key, value) => {if (++attempts === 1) throw new Error("quota"); local.push(value)},
+    onSaveStateChange:state => states.push(state),
+  })
+  t.after(() => persistence.dispose())
+  persistence.load(serializePaneLayout(layout))
+  persistence.scheduleSave(layout)
+  assert.equal(states.at(-1), "retrying")
+  t.mock.timers.tick(10)
+  assert.equal(states.at(-1), "saved")
+  assert.equal(local.length, 1)
+})

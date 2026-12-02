@@ -6,6 +6,7 @@
 @import "./session-directories.css";
 
 #assistantChatRoot { display: none; min-height: 0; height: 100%; }
+.chat-retained-view { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
 .session-history-panel[data-assistant-ui] > :not(#assistantChatRoot) { display: none !important; }
 .session-history-panel[data-assistant-ui] #assistantChatRoot { display: flex; flex: 1; min-width: 0; }
 
@@ -47,7 +48,9 @@
 .aui-code-token { color: var(--code-token-light, currentColor); }
 [data-color-scheme="dark"] .aui-code-token { color: var(--code-token-dark, currentColor); }
 .aui-md-pre:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.assistant-chat-scope [data-chat-message-id] { content-visibility: visible; }
+/* Retained readers restore real message geometry. Replaying entry transforms
+   for every saved message adds animation work and shifts the reading anchor. */
+.assistant-chat-scope [data-chat-message-id] { content-visibility: visible; animation: none; }
 .chat-reading .aui-thread-root { position: relative; }
 .chat-reading .conversation-scrollbar { inset-block-start: var(--chat-header-overlap, 0px); }
 .chat-reading [data-slot="aui_thread-viewport"] {
@@ -110,9 +113,9 @@
 /* Button utilities are important. Match the app's base-layer overrides so
    icon-only toolbar buttons stay uniform without changing the shared Button. */
 @layer base {
-  .conversation-surface-header .aui-button-icon { width: 32px !important; min-width: 32px !important; height: 32px !important; border-radius: 8px; color: var(--yolu-secondary-ink, var(--foreground)); }
+  .conversation-surface-header .aui-button-icon { width: 28px !important; min-width: 28px !important; height: 28px !important; border-radius: 8px; color: var(--yolu-secondary-ink, var(--foreground)); }
   .conversation-surface-header .aui-button-icon:hover { color: var(--yolu-foreground, var(--foreground)); }
-  .chat-file-toggle-slot #toggleConversationFiles { width: 32px !important; min-width: 32px !important; height: 32px !important; gap: 0 !important; padding: 6px !important; border-radius: 8px !important; font-size: 0 !important; color: var(--yolu-secondary-ink, var(--foreground)); }
+  .chat-file-toggle-slot #toggleConversationFiles { width: 28px !important; min-width: 28px !important; height: 28px !important; gap: 0 !important; padding: 6px !important; border-radius: 8px !important; font-size: 0 !important; color: var(--yolu-secondary-ink, var(--foreground)); }
   .chat-file-toggle-slot #toggleConversationFiles:hover { color: var(--yolu-foreground, var(--foreground)); }
   .chat-file-toggle-slot #toggleConversationFiles:disabled { opacity: 0.32; pointer-events: none; }
   .chat-file-toggle-slot #toggleConversationFiles[aria-expanded="true"] { background: var(--accent) !important; color: var(--primary) !important; }

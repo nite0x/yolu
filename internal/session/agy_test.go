@@ -267,7 +267,7 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 		t.Fatalf("defaults did not reach AGY: context=%+v flags=%v", context, openFlags)
 	}
 
-	// Verify systemPrompt append metadata was passed
+	// No default working habits are appended to ACP sessions.
 	fakeACP.mu.Lock()
 	meta, _ := fakeACP.newParams["_meta"].(map[string]any)
 	lastConfigChange := fakeACP.configChanges[len(fakeACP.configChanges)-1]
@@ -275,8 +275,8 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 	if lastConfigChange["configId"] != "thought_level" || lastConfigChange["value"] != desired.Effort {
 		t.Fatalf("effort was not applied after switching models: %v", lastConfigChange)
 	}
-	if provider == model.ProviderAgy && (meta == nil || meta["antigravity"] == nil) {
-		t.Fatalf("expected antigravity systemPrompt metadata in session/new: %+v", fakeACP.newParams)
+	if meta != nil {
+		t.Fatalf("unexpected default systemPrompt metadata in session/new: %+v", fakeACP.newParams)
 	}
 
 	// 3. Stream the prompt echo, private thought, assistant text and diff.

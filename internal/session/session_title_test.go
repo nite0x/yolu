@@ -159,7 +159,7 @@ func TestFirstInputGeneratesTitleWhileReplyIsRunning(t *testing.T) {
 		t.Fatal(stored, state)
 	}
 	c.mu.Lock()
-	if c.summaryCount != 1 || c.summaryParams["ephemeral"] != true || c.summaryParams["sandbox"] != "read-only" || c.summaryParams["model"] != "title-model" || len(c.writes) != 2 {
+	if c.summaryCount != 1 || c.summaryParams["ephemeral"] != true || c.summaryParams["sandbox"] != "read-only" || c.summaryParams["model"] != "title-model" || len(c.writes) != 1 {
 		t.Error(c.summaryParams, c.writes)
 	}
 	if _, overridden := base.threadParams["thread/start"]["model"]; overridden {
@@ -184,7 +184,7 @@ func TestFirstInputGeneratesTitleWhileReplyIsRunning(t *testing.T) {
 	awaitTitleFinished(t, a)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.summaryCount != 1 || len(c.writes) != 2 {
+	if c.summaryCount != 1 || len(c.writes) != 1 {
 		t.Fatal(c.summaryCount, c.writes)
 	}
 }
@@ -201,6 +201,13 @@ func TestManualRenameDuringTitleGenerationWins(t *testing.T) {
 	case <-c.summaryStarted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("generation did not start")
+	}
+	storedBefore, _ := a.Execution.Store.Session("session")
+	c.mu.Lock()
+	writesBefore := len(c.writes)
+	c.mu.Unlock()
+	if storedBefore.Name != "" || writesBefore != 0 {
+		t.Fatal("input appeared as a title before inference finished", storedBefore, writesBefore)
 	}
 	if !a.ChatFor("session").snapshot().Busy {
 		t.Fatal("main conversation should still be running")
@@ -220,7 +227,7 @@ func TestManualRenameDuringTitleGenerationWins(t *testing.T) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.writes) != 1 {
+	if len(c.writes) != 0 {
 		t.Fatal("automatic write replaced manual title", c.writes)
 	}
 }
@@ -294,7 +301,7 @@ func TestCloseChatsCancelsIndependentTitleGeneration(t *testing.T) {
 	pending := len(a.titleRuns)
 	a.chatMu.Unlock()
 	stored, _ := a.Execution.Store.Session("session")
-	if pending != 0 || stored.Name != "初始标题" {
+	if pending != 0 || stored.Name != "" {
 		t.Fatal("shutdown did not clean up naming", pending, stored)
 	}
 }
@@ -337,7 +344,7 @@ func TestCodexTitleUpdatesInitialNameAndPreservesItWithoutName(t *testing.T) {
 		Session model.Session `json:"session"`
 	}
 	_ = json.Unmarshal(raw, &result)
-	if result.Session.Name != initialSessionTitle(text) || result.Session.Name == text {
+	if result.Session.Name != "" {
 		t.Fatal(result.Session.Name)
 	}
 	awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" })
@@ -407,7 +414,7 @@ func TestNewSessionTitleSyncedOnceAndNeverRecomputed(t *testing.T) {
 	if code, raw := call(t, a, "POST", create, input); code != 202 {
 		t.Fatalf("%d %s", code, raw)
 	}
-	awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" })
+	awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" && s.SessionName == "修复标题同步" })
 	stored, _ := a.Execution.Store.Session("session")
 	if stored.Name != "修复标题同步" || stored.TitleSource != "initial" {
 		t.Fatal(stored)
@@ -447,9 +454,11 @@ func TestNewSessionKeepsCodexNameAndTitleFailureDoesNotBlockChat(t *testing.T) {
 			if code, raw := call(t, a, "POST", "/api/sessions/new", input); code != 202 {
 				t.Fatalf("%d %s", code, raw)
 			}
-			state := awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" })
+			state := awaitChat(t, a, func(s ChatState) bool {
+				return s.Status == "running" && (mode != "failed" || s.SessionName == "新消息")
+			})
 			stored, _ := a.Execution.Store.Session("session")
-			if mode == "existing" && stored.Name != c.name || mode != "existing" && stored.Name != "" {
+			if mode == "existing" && stored.Name != c.name || mode == "image" && stored.Name != "" || mode == "failed" && stored.Name != "新消息" {
 				t.Fatal(stored)
 			}
 			c.mu.Lock()

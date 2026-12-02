@@ -12,6 +12,7 @@ const conversationState = window.WorkHubUI.createConversationState({
 });
 window.WorkHubConversations = conversationState;
 const conversationListRenderKeys = new WeakMap();
+const creationDirectoryRenderKeys = new WeakMap();
 const conversationHost = $('#sessionBrowser');
 const conversationListModeKey = 'workhub:conversation-list-mode:v1';
 const conversationProjectDisplayKey = 'workhub:conversation-project-display:v1';
@@ -610,7 +611,12 @@ function renderConversationBrowser() {
   $('#sessionBrowserNewDirectoryField').hidden = !showCreationDirectories;
   if (showCreationDirectories) {
     const creationDirectories = conversationCreationDirectories(view);
-    $('#sessionBrowserNewDirectory').innerHTML = creationDirectories.map(d => `<option value="${esc(d.key)}" title="${esc(d.cwd)}" data-name="${esc(d.name)}" data-branch="${esc(d.branch)}">${esc(d.label)}</option>`).join('');
+    const source = $('#sessionBrowserNewDirectory');
+    const markup = creationDirectories.map(d => `<option value="${esc(d.key)}" title="${esc(d.cwd)}" data-name="${esc(d.name)}" data-branch="${esc(d.branch)}">${esc(d.label)}</option>`).join('');
+    if (creationDirectoryRenderKeys.get(source) !== markup) {
+      source.innerHTML = markup;
+      creationDirectoryRenderKeys.set(source, markup);
+    }
     $('#sessionBrowserNewDirectory').value = view.creationDirectory || '';
     $('#sessionBrowserNewDirectory').title = view.target?.cwd || '';
     window.WorkHubUI.renderCreationChoices($('#sessionBrowserNewDirectory'), $('#sessionBrowserDirectoryChoices'), undefined, {

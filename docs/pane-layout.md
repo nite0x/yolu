@@ -76,7 +76,7 @@ Shortcuts are handled centrally in `frontend/app/pane-layout/interactions/shortc
 - Legacy saved `file` panes in historical split layouts are automatically migrated into independent right-panel tabs while stripping non-conversation panes from the conversation split tree.
 - Corrupt or unsupported payloads degrade cleanly to a single empty pane. Deleted/missing conversations (`workhub:conversation-missing`) degrade only the affected pane to `{ type: "empty" }`.
 
-Failed backend layout writes retry with bounded backoff, and retry again when the network returns. The latest local state remains authoritative for the retry. Persistent failures show a local-save status with a manual retry action; successful synchronization clears it. Disposal cancels retry timers and prevents late callbacks from rearming them.
+Failed local or backend layout writes retry with bounded backoff, and retry again when the network returns. The latest in-memory state remains authoritative for the retry. Status feedback distinguishes a saved local copy, a synchronized backend copy, and failure of both writes. Persistent failures expose a manual retry action; feedback clears after all configured copies succeed. Failed local writes (including storage quota errors) remain pending even after backend synchronization. Disposal cancels retry timers and prevents late callbacks from rearming them.
 
 Right-panel file selection does not reload a diff list merely because the host
 rerenders its event callbacks. Repeated selection with no state change skips

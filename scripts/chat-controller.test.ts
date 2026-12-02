@@ -39,6 +39,25 @@ test("loading saved defaults preserves explicit choices and never overrides an e
   assert.equal(body.settings,undefined);
 });
 
+test("retained drafts can send during an acknowledged provider refresh but wait for a new provider catalog", async t => {
+  let release: (value: unknown) => void = () => {};
+  let delay = false;
+  const c = setup(async () => delay ? new Promise(resolve => {release = resolve;}) as any : {models:[],modes:[]} as any, true);
+  t.after(() => c.dispose());
+  await c.loadOptions();
+  delay = true;
+  const refresh = c.loadOptions();
+  assert.equal(c.getSnapshot().optionsLoading, true);
+  assert.equal(c.canSend(), true);
+  release({models:[],modes:[]}); await refresh;
+  c.setProvider("cursor");
+  assert.equal(c.getSnapshot().optionsLoading, true);
+  assert.equal(c.canSend(), false);
+  release({models:[],modes:[]});
+  for (let tick = 0; tick < 4; tick++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.canSend(), true);
+});
+
 test("saving defaults during a pending catalog read refreshes the composer without discarding overrides", async () => {
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window');
   const events=new EventTarget();
