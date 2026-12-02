@@ -5,6 +5,30 @@ import {readFile} from 'node:fs/promises';
 import {chromium, expect} from '@playwright/test';
 import {startBrowserApp} from '../fixtures/browser-app.mjs';
 
+async function clickTitleText(title) {
+  await expect(title).toBeVisible();
+  const hit = await title.evaluate(element => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent.search(/\S/);
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + 1);
+      const glyph = range.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      if (!glyph.width || !glyph.height) continue;
+      const point = {x:glyph.left + glyph.width / 2, y:glyph.top + glyph.height / 2};
+      const target = document.elementFromPoint(point.x,point.y);
+      return {position:{x:point.x - box.left,y:point.y - box.top},point,insideTitle:element.contains(target)};
+    }
+    throw new Error('The title has no visible text range');
+  });
+  assert(hit.insideTitle && hit.position.x > 0 && hit.position.y > 0, JSON.stringify(hit));
+  await title.click({position:hit.position});
+  return hit;
+}
+
 for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separates window dragging from conversation pane dragging`, {timeout:60000}, async t => {
   assert(process.env.YOLU_TEST_BINARY, 'Build frontend assets and Go first.');
   const app = await startBrowserApp(path.resolve(process.env.YOLU_TEST_BINARY), path.resolve('bin'));
@@ -25,9 +49,14 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
   await expect(readers).toHaveCount(1);
   await readers.first().contentFrame().getByRole('button', {name:'分栏',exact:true}).click();
   await expect(readers).toHaveCount(2);
+  const newDraftComposer = readers.nth(1).contentFrame().locator('textarea.aui-composer-input');
+  await expect(newDraftComposer).toBeVisible();
+  await expect(newDraftComposer).toBeFocused();
   const first = readers.first().contentFrame();
   await expect(first.locator('html')).toHaveAttribute('data-workspace-pane', '');
-  await first.locator('.chat-panel-title').click({position:{x:6,y:6}});
+  const beforeFocus = await page.evaluate(() => window.windowCommands?.filter(command => command === 'plugin:window|start_dragging').length || 0);
+  const focusHit = await clickTitleText(first.locator('.chat-panel-title'));
+  assert.equal(await page.evaluate(() => window.windowCommands?.filter(command => command === 'plugin:window|start_dragging').length || 0), beforeFocus, 'A click on actual title text never starts native dragging');
   await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await expect(page.locator('.workhub-drag-hotspots')).toHaveCount(0);
   if (platform !== 'browser') {
@@ -46,10 +75,10 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
   const beforeTitle = await commands();
   // This point lies on visible title text within the top 20px. It must move
   // the pane even though neighboring blank space starts native dragging.
-  await page.mouse.move(title.x + 6, title.y + 6);
+  await page.mouse.move(title.x + focusHit.position.x, title.y + focusHit.position.y);
   await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
   await page.mouse.down();
-  await page.mouse.move(title.x + 18, title.y + 6, {steps:3});
+  await page.mouse.move(title.x + focusHit.position.x + 12, title.y + focusHit.position.y, {steps:3});
   await page.mouse.move(canvas.x + canvas.width - 20, canvas.y + canvas.height / 2, {steps:15});
   await expect(page.locator('.pane-layout-drop-preview')).toBeVisible();
   assert.equal(await commands(), beforeTitle);
@@ -71,7 +100,7 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
     assert.equal(await commands(), beforeEmptyTitle + 1, 'Blank space inside the title element can drag the window');
     await page.mouse.move((textRight + title.x + title.width) / 2, title.y + title.height - 2);
     await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
-    await page.mouse.move(title.x + 6, title.y + 6);
+    await page.mouse.move(title.x + focusHit.position.x, title.y + focusHit.position.y);
     await expect(first.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
     const split = first.getByRole('button', {name:'分栏方向',exact:true});
     await split.hover();
@@ -115,9 +144,23 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
       await expect.poll(async () => {
         const outside = [];
         for (const frame of page.frames()) {
-          for (const region of await frame.locator('.workhub-drag-hotspots > [data-drag-kind="window"]').all()) {
-            const area = await region.boundingBox();
-            if (area && (area.y < -0.5 || area.y + area.height > 20.5)) outside.push({frame:frame.url(),area});
+          let offset = {x:0,y:0};
+          if (frame.parentFrame()) {
+            const owner = await frame.frameElement();
+            const box = await owner.boundingBox();
+            if (!box) continue;
+            const border = await owner.evaluate(element => ({x:element.clientLeft,y:element.clientTop}));
+            offset = {x:box.x + border.x,y:box.y + border.y};
+          }
+          // The diagnostic layer is replaced when geometry changes. Sample its
+          // regions atomically instead of waiting on stale individual indexes.
+          const regions = await frame.locator('.workhub-drag-hotspots > [data-drag-kind="window"]').evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => {
+            const box = node.getBoundingClientRect();
+            return {x:box.x,y:box.y,width:box.width,height:box.height};
+          }));
+          for (const region of regions) {
+            const area = {...region,x:region.x + offset.x,y:region.y + offset.y};
+            if (area.y < -0.5 || area.y + area.height > 20.5) outside.push({frame:frame.url(),area});
           }
         }
         return outside;
@@ -174,8 +217,13 @@ for (const platform of ['macos', 'windows']) test(`${platform} lower panes never
   await expect(readers).toHaveCount(1);
   await readers.first().contentFrame().getByRole('button', {name:'分栏',exact:true}).click();
   await expect(readers).toHaveCount(2);
+  const newDraftComposer = readers.nth(1).contentFrame().locator('textarea.aui-composer-input');
+  await expect(newDraftComposer).toBeVisible();
+  await expect(newDraftComposer).toBeFocused();
   const first = readers.first().contentFrame();
-  await first.locator('.chat-panel-title').click({position:{x:6,y:6}});
+  const beforeFocus = await page.evaluate(() => window.windowCommands?.filter(command => command === 'plugin:window|start_dragging').length || 0);
+  const focusHit = await clickTitleText(first.locator('.chat-panel-title'));
+  assert.equal(await page.evaluate(() => window.windowCommands?.filter(command => command === 'plugin:window|start_dragging').length || 0), beforeFocus, 'A click on actual title text never starts native dragging');
   await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await first.getByRole('button', {name:'分栏方向',exact:true}).click();
   await first.getByRole('menuitem', {name:'向下分屏',exact:true}).click();
@@ -187,7 +235,7 @@ for (const platform of ['macos', 'windows']) test(`${platform} lower panes never
   await lower.locator('.chat-panel-title').hover();
   await expect(lower.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
   await expect(lower.locator('[data-workhub-window-drag-hover]')).toHaveCount(0);
-  await lower.locator('.chat-panel-title').click({position:{x:6,y:6}});
+  await clickTitleText(lower.locator('.chat-panel-title'));
   await expect(lower.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
   await expect(lower.locator('.workhub-drag-hotspots > [data-drag-kind="pane"]')).not.toHaveCount(0);

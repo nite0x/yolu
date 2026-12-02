@@ -146,7 +146,8 @@ Core CI also runs the isolated conversation workflow and race checks:
 go build -o bin/yolu-backend .
 node scripts/desktop-workflow-smoke.mjs bin/yolu-backend
 go test -race ./internal/acp ./internal/codex ./internal/store ./internal/project \
-  ./internal/session ./internal/terminal ./internal/execution ./internal/app
+  ./internal/session ./internal/terminal ./internal/execution ./internal/app \
+  ./internal/issue ./internal/task
 ```
 
 These checks use temporary repositories, local Git remotes, separate data directories and a deterministic Codex fixture. They do not establish that real model requests work. The exact Linux/macOS core matrix is in [.github/workflows/checks.yml](../.github/workflows/checks.yml).

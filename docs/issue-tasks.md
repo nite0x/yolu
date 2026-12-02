@@ -76,7 +76,8 @@ Keychain entries and environment variables remain owned by the user.
 
 ## Task model, planning and acceptance
 
-Tasks and subtasks use one model with `parent_id`. Execution state is one of
+Tasks and subtasks use one model with `parent_id`; this release supports one
+level of subtasks. Execution state is one of
 `pending`, `running`, `waiting`, `completed`, `failed` or `canceled`. The separate
 stage is `planning`, `preparing`, `executing`, `verifying` or `delivering`; stages
 can move backwards. Starting an existing runtime is the only way to enter the
@@ -107,6 +108,10 @@ current and saved values. An explicit refresh creates a new selected version;
 older Run records retain the snapshot IDs they used. A subtask's explicitly
 selected version overrides an inherited version of the same Issue. Running tasks reject
 changes to their execution resources and requirements.
+
+A Task can link at most 100 Issues. Context prioritizes each selected latest
+version before its bounded history projection. Run-specific snapshot reads use
+the captured version IDs independently of that display bound.
 
 The resolver combines the Task goal, confirmed plan, selected snapshots, parent
 goal, prerequisites' artifact references, relevant Memory references and agent
