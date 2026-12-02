@@ -1,0 +1,17 @@
+{
+  "scopes": [{"external_id": "all", "name": "All issues", "kind": "file", "enabled": true}],
+  "issues": [
+    {
+      "external_id": "EXAMPLE-1",
+      "identifier": "EXAMPLE-1",
+      "title": "Review the provider integration",
+      "description": "Register the provider, synchronize this source, and create a Yolu Task from this issue.",
+      "status": "open",
+      "remote_status": "Needs review",
+      "priority": 2,
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "comments": {}
+}

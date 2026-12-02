@@ -1,0 +1,24 @@
+{
+  "id": "community.json-file",
+  "name": "JSON File Issues",
+  "version": "1.0.0",
+  "type": "issue-source",
+  "protocolVersion": 1,
+  "runtime": {
+    "transport": "stdio",
+    "entrypoints": {
+      "default": {"command": "python3", "args": ["provider.py"]},
+      "windows": {"command": "python", "args": ["provider.py"]}
+    }
+  },
+  "capabilities": ["issue.read", "incremental_sync", "comment.read"],
+  "configuration": {
+    "type": "object",
+    "properties": {
+      "path": {"type": "string", "minLength": 1, "title": "Absolute JSON source path"},
+      "page_size": {"type": "integer", "minimum": 1, "maximum": 100}
+    },
+    "required": ["path"],
+    "additionalProperties": false
+  }
+}

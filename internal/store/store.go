@@ -84,6 +84,12 @@ CREATE TABLE IF NOT EXISTS conversation_async_answers (
 	if err := migrateLegacyAssistant(tx); err != nil {
 		return err
 	}
+	if err := MigrateIssues(tx); err != nil {
+		return err
+	}
+	if err := MigrateTasks(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
