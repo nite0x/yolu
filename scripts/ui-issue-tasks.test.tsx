@@ -19,7 +19,13 @@ const output = build({
   jsx: "automatic",
   define: {"process.env.NODE_ENV": '"production"'},
 })
-const settle = () => new Promise((resolve) => setTimeout(resolve, 25))
+async function waitFor(predicate: () => boolean, description: string) {
+  const deadline = Date.now() + 5000
+  while (!predicate()) {
+    assert(Date.now() < deadline, `Timed out waiting for ${description}`)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+}
 
 test("retained Issue creation reuses uncertain receipts and gives successive tasks distinct identities", async () => {
   const dom = new JSDOM('<div id="pane"></div>', {
@@ -75,34 +81,52 @@ test("retained Issue creation reuses uncertain receipts and gives successive tas
   try {
     w.eval((await output).outputFiles[0].text)
     w.mount()
-    await settle()
-    const openCreate = () => {
+    await waitFor(
+      () => w.document.querySelector("#issuesHeading")?.textContent === "Review the same Issue",
+      "the cached Issue detail",
+    )
+    const openCreate = async () => {
       const button = [...w.document.querySelectorAll("button")].find(
         (item: HTMLButtonElement) => item.textContent === "从 Issue 创建任务",
       )
       assert(button)
       button.click()
+      await waitFor(
+        () => w.document.querySelector("#issueTaskTitle")?.value === "Review the same Issue",
+        "the creation form to mount with its requirement",
+      )
     }
     const submit = async () => {
       const form = w.document.querySelector("#issueTaskTitle")?.closest("form")
       assert(form)
+      const before = attempts.length
       form.dispatchEvent(new w.Event("submit", {bubbles: true, cancelable: true}))
-      await settle()
+      await waitFor(() => attempts.length === before + 1, "the creation request to reach the service")
     }
-    openCreate()
-    await settle()
+    await openCreate()
     await submit()
+    await waitFor(
+      () => /response was lost/.test(w.document.body.textContent),
+      "the uncertain response to be displayed",
+    )
     assert.match(w.document.body.textContent, /response was lost/)
     assert.equal(navigated.length, 0, "an uncertain response does not navigate or rotate the receipt")
     await submit()
+    await waitFor(
+      () => navigated.length === 1 && !w.document.querySelector("#issueTaskTitle"),
+      "the successful retry to navigate and close its form",
+    )
     assert.equal(attempts.length, 2)
     assert.equal(attempts[0].request_id, attempts[1].request_id)
     assert.deepEqual(navigated, ["/tasks/task-1"])
     assert.equal(w.document.querySelector("#issueTaskTitle"), null)
 
-    openCreate()
-    await settle()
+    await openCreate()
     await submit()
+    await waitFor(
+      () => navigated.length === 2 && !w.document.querySelector("#issueTaskTitle"),
+      "the second successful task to navigate and close its form",
+    )
     assert.equal(attempts.length, 3)
     assert.notEqual(attempts[1].request_id, attempts[2].request_id)
     assert.equal(receipts.size, 2, "the same Issue can intentionally create a second independent task")
