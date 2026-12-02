@@ -64,7 +64,8 @@
       <button type="button" id="openGlobalSearch" class="nav-item" aria-label="全局搜索" title="全局搜索" data-i18n-aria-label="全局搜索" data-i18n-title="全局搜索" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></span><span class="nav-text" data-i18n="全局搜索">全局搜索</span></button>
       <button class="nav-item" data-view="projects" aria-label="项目" title="项目" data-i18n-title="项目" data-i18n-aria-label="项目"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-text" data-i18n="项目">项目</span><span class="nav-count" id="projectCount">0</span></button>
       <button class="nav-item active" data-view="sessions" aria-label="对话" title="对话" data-i18n-title="对话" data-i18n-aria-label="对话"><span class="nav-icon" aria-hidden="true">◌</span><span class="nav-text" data-i18n="对话">对话</span><span id="sessionNavigationStatus" class="session-navigation-status" role="status"></span></button>
-      <button class="nav-item" type="button" data-view="issues" aria-label="任务" title="任务" data-i18n-aria-label="任务" data-i18n-title="任务"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text" data-i18n="任务">任务</span></button>
+      <button class="nav-item" type="button" data-view="issues" aria-label="Issues" title="Issues"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Issues</span></button>
+      <button class="nav-item" type="button" data-view="tasks" aria-label="任务" title="任务" data-i18n-aria-label="任务" data-i18n-title="任务"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text" data-i18n="任务">任务</span></button>
     </nav>
     <footer class="sync workspace-status sidebar-footer" aria-label="工作台状态" data-i18n-aria-label="工作台状态">
       <div class="sidebar-status-copy">
@@ -80,24 +81,8 @@
   <div class="shell">
     <main>
       <div id="offlineFeedback" class="shadcn-scope"></div>
-      <section id="issuesPage" class="issues-page shadcn-scope" aria-labelledby="issuesHeading" hidden>
-        <header class="desktop-pane-header">
-          <h1 id="issuesHeading" tabindex="-1" data-i18n="任务">任务</h1>
-        </header>
-        <div class="issues-empty-stage">
-          <div class="issues-empty-content">
-            <div class="issues-empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
-            </div>
-            <h2>Linear</h2>
-            <p data-i18n="在 Linear 查看分配给你的任务。">在 Linear 查看分配给你的任务。</p>
-            <a class="issues-open-button" id="openLinear" href="https://linear.app/" target="_blank" rel="noopener noreferrer">
-              <span data-i18n="打开 Linear">打开 Linear</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-            </a>
-          </div>
-        </div>
-      </section>
+      <section id="issuesPage" class="task-page-root shadcn-scope" aria-label="Issues" hidden></section>
+      <section id="tasksPage" class="task-page-root shadcn-scope" aria-label="任务" data-i18n-aria-label="任务" hidden></section>
       <section id="settingsPage" class="settings-page shadcn-scope" aria-label="设置" hidden data-i18n-aria-label="设置"></section>
       <section class="content-panel" id="workContent">
         <div class="panel-toolbar" id="panelToolbar"><div class="panel-title" id="panelTitle" role="heading" aria-level="1" tabindex="-1" data-i18n="项目">项目</div><div class="toolbar-actions"><div class="shadcn-scope" id="projectEnvironmentWrap" hidden></div><div id="searchField" class="shadcn-scope"></div><span id="projectAddButton" class="shadcn-scope"></span></div></div>

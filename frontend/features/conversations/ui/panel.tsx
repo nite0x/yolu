@@ -27,6 +27,7 @@ import {ChatUserText} from "./user-message"
 import {sendShortcut} from "@/shared/hooks/use-send-shortcut"
 import {useSessionDirectories} from "./session-directories"
 import {ChatToolGroup} from "./tool-activity"
+import {ConversationTaskReference} from "./task-reference"
 import {HistoryFeedback, HistoryUnavailable} from "./history-feedback"
 
 function ConversationDraftTitle({controller}: {controller: ChatController}) {
@@ -361,7 +362,7 @@ export function ChatPanel({controller}: {controller: ChatController}) {
       onChange={event => {
         if (event.target instanceof HTMLTextAreaElement && event.target.closest(".aui-composer-root")) controller.setDraft(event.target.value);
       }}
-      beforeThread={state.historyError && <HistoryFeedback error={state.historyError} code={state.historyErrorCode} provider={state.provider} loading={state.loading} hasMessages={messages.length > 0} onRetry={() => void controller.history(!!state.historyErrorOlder)} />}
+      beforeThread={<><ConversationTaskReference controller={controller} />{state.historyError && <HistoryFeedback error={state.historyError} code={state.historyErrorCode} provider={state.provider} loading={state.loading} hasMessages={messages.length > 0} onRetry={() => void controller.history(!!state.historyErrorOlder)} />}</>}
       thread={{
         dockComposer: !readOnly,
         emptyState: state.historyError ? <HistoryUnavailable /> : !readOnly && !state.session && <ConversationCreationSetup controller={controller} cloud={cloud} disabled={state.submitting}>{!cloud && !assistantDraft && directories.creation}{state.cloudEnvironment !== undefined && <CloudEnvironmentField controller={controller} selected={state.cloudEnvironment} disabled={state.submitting} />}</ConversationCreationSetup>,

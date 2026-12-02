@@ -315,3 +315,5 @@
   .chat-occupied-actions { width:100%; justify-content:flex-end; padding-inline-start:0; padding-top:6px; border-inline-start:0; border-top:1px solid var(--border); }
 }
 @media (pointer:coarse) { .chat-occupied-actions button { min-height:44px; } }
+
+.chat-task-references{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:4px 16px;color:var(--muted-foreground);font-size:11px}.chat-task-references:empty{display:none}.chat-task-references button{max-width:100%;min-width:0}.chat-task-references button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-task-references svg{width:12px;height:12px;flex:none}

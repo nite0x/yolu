@@ -196,6 +196,11 @@ function openSessionHistoryPanel(session = null, context = {}) {
       request: (path, options) => api(path, { ...options, environment }),
       stream: (path, signal) => fetch(path, { headers: { 'X-CSRF-Token': token, 'X-Environment-ID': environment }, signal }),
       close: () => closeSessionHistory(),
+      openTask: id => {
+        const route = id ? '/tasks/' + id : '/tasks?' + new URLSearchParams({create:'1',conversation:currentPanel.session || session || '',...(cached?.primary_project_id ? {project:cached.primary_project_id} : {})});
+        if (!window.WorkHubPage) {navigate(route); return;}
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot:{route,environment,title:uiText("任务")}});
+      },
       openProject: (id, path, targetEnvironment) => {
         if (!targetEnvironment) return openConversationProject(id, environment, path);
         if (!conversationEnvironments().some(entry => entry.id === targetEnvironment)) {

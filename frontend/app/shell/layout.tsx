@@ -2,7 +2,7 @@ import {uiText} from "@/shared/i18n"
 import type {Root} from "react-dom/client"
 import {createRecoverableRoot as createRoot} from "@/shared/ui/feedback/root"
 import {flushSync} from "react-dom"
-import {FolderGit2, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, SquarePen, Ticket} from "lucide-react"
+import {ListTodo, FolderGit2, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, SquarePen, Ticket} from "lucide-react"
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from "@/shared/ui/primitives/tooltip"
 import {setupSplitResize} from "@/shared/lib/split-resize"
 import {LayoutRoot, type LayoutRootProps} from "@/app/pane-layout/components/layout-root"
@@ -28,7 +28,8 @@ const roots = new WeakMap<HTMLElement, Root>()
 const destinations = [
   { view: "sessions", label: "对话", Icon: MessageSquare },
   { view: "projects", label: "项目", Icon: FolderGit2 },
-  { view: "issues", label: "任务", Icon: Ticket },
+  { view: "issues", label: "Issues", Icon: Ticket },
+  { view: "tasks", label: "任务", Icon: ListTodo },
   { view: "settings", label: "设置", Icon: Settings },
 ] as const
 type Destination = typeof destinations[number]["view"]

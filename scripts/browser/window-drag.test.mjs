@@ -27,7 +27,7 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
   await expect(readers).toHaveCount(2);
   const first = readers.first().contentFrame();
   await expect(first.locator('html')).toHaveAttribute('data-workspace-pane', '');
-  await first.locator('.chat-panel-title').click();
+  await first.locator('.chat-panel-title').click({position:{x:6,y:6}});
   await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await expect(page.locator('.workhub-drag-hotspots')).toHaveCount(0);
   if (platform !== 'browser') {
@@ -97,8 +97,8 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
     const heading = await active.locator('.chat-panel-heading').boundingBox();
     const actions = await active.locator('.chat-panel-actions').boundingBox();
     const header = await active.locator('.conversation-surface-header').boundingBox();
-    assert.equal(Math.round(header.height), 44, 'Native drag targets do not add a header row');
-    assert.equal(Math.round(actions.y - header.y), 6, 'Buttons retain their original vertical position');
+    assert.equal(Math.round(header.height), 36, 'Native drag targets do not add a header row');
+    assert.equal(Math.round(actions.y - header.y), 4, 'Buttons retain their original vertical position');
     assert.equal(Math.round(actions.x - heading.x - heading.width), 8);
     await expect(active.locator('.window-drag-region,[data-window-drag-region]')).toHaveCount(0);
     const beforeBlank = await commands();
@@ -113,21 +113,22 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
     assert.equal(await commands(), beforeBlank + Number(inGlobalBand));
     if (platform !== 'browser') {
       await expect.poll(async () => {
+        const outside = [];
         for (const frame of page.frames()) {
           for (const region of await frame.locator('.workhub-drag-hotspots > [data-drag-kind="window"]').all()) {
             const area = await region.boundingBox();
-            if (area && (area.y < -0.5 || area.y + area.height > 20.5)) return false;
+            if (area && (area.y < -0.5 || area.y + area.height > 20.5)) outside.push({frame:frame.url(),area});
           }
         }
-        return true;
-      }, {message:'Every window hotspot stays inside the global top 20px after resizing'}).toBe(true);
+        return outside;
+      }, {message:'Every window hotspot stays inside the global top 20px after resizing'}).toEqual([]);
     }
     // Resource header blank space uses the same top-20px rule. Tabs retain
     // their controls, and no additional strip changes their position.
     await page.locator('.window-destinations [data-view="projects"]').click();
     const tabs = page.locator('.right-panel-tabs');
     await expect(tabs).toBeVisible();
-    assert.equal(Math.round((await page.locator('.right-panel-header').boundingBox()).height), 38);
+    assert.equal(Math.round((await page.locator('.right-panel-header').boundingBox()).height), 36);
     const strip = await tabs.boundingBox();
     const beforeResource = await commands();
     await page.mouse.click(strip.x + strip.width - 2, strip.y + 1);
@@ -174,7 +175,7 @@ for (const platform of ['macos', 'windows']) test(`${platform} lower panes never
   await readers.first().contentFrame().getByRole('button', {name:'分栏',exact:true}).click();
   await expect(readers).toHaveCount(2);
   const first = readers.first().contentFrame();
-  await first.locator('.chat-panel-title').click();
+  await first.locator('.chat-panel-title').click({position:{x:6,y:6}});
   await expect(first.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await first.getByRole('button', {name:'分栏方向',exact:true}).click();
   await first.getByRole('menuitem', {name:'向下分屏',exact:true}).click();
@@ -186,7 +187,7 @@ for (const platform of ['macos', 'windows']) test(`${platform} lower panes never
   await lower.locator('.chat-panel-title').hover();
   await expect(lower.locator('.chat-panel-title')).toHaveCSS('cursor', 'grab');
   await expect(lower.locator('[data-workhub-window-drag-hover]')).toHaveCount(0);
-  await lower.locator('.chat-panel-title').click();
+  await lower.locator('.chat-panel-title').click({position:{x:6,y:6}});
   await expect(lower.locator('html')).toHaveAttribute('data-workspace-focused', '');
   await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');
   await expect(lower.locator('.workhub-drag-hotspots > [data-drag-kind="pane"]')).not.toHaveCount(0);

@@ -86,3 +86,24 @@ test("legacy widths remain user preferences and view metadata cannot fill the la
   }
   assert(Buffer.byteLength(JSON.stringify(serializeRightPanelState(store.getState())))<48*1024)
 })
+
+test("Task and Issue detail tabs retain independent identity and routes across restoration", () => {
+  const store = createRightPanelStore()
+  const task = store.openTab({kind: "task", cwd: "", resourceId: "task-1", route: "/tasks/task-1", title: "Original"})!
+  const issue = store.openTab({kind: "issue", cwd: "", resourceId: "issue-1", route: "/issues/issue-1"})!
+  const again = store.openTab({kind: "task", cwd: "", resourceId: "task-1", route: "/tasks/task-1", title: "Updated"})!
+  assert.equal(again.id, task.id)
+  assert.notEqual(issue.id, task.id)
+  assert.equal(store.getState().tabs.length, 2)
+  assert.equal(store.openTab({kind: "task", cwd: "", resourceId: "../bad"}), null)
+  const restored = createRightPanelStore(persisted(store.getState()))
+  assert.deepEqual(restored.getState().tabs.map(tab => [tab.kind, tab.resourceId, tab.route]), [["task", "task-1", "/tasks/task-1"], ["issue", "issue-1", "/issues/issue-1"]])
+  assert.equal(restored.openTab({kind: "task", cwd: "", resourceId: "task-1", environment: "other"})?.environment, "other")
+  assert.equal(restored.getState().tabs.length, 3)
+})
+
+test("a restored task route cannot substitute another resource identity", () => {
+  const restored = sanitizeRightPanelState({open: true, tabs: [{id: "one", kind: "task", cwd: "", resourceId: "t1", route: "/tasks/t2"}, {id: "two", kind: "issue", cwd: "", resourceId: "i1", route: "/tasks/i1"}]})
+  assert.equal(restored.tabs.length, 2)
+  assert(restored.tabs.every(tab => !tab.route))
+})

@@ -1,4 +1,4 @@
-import {Activity, MessageSquare, RefreshCw, SlidersHorizontal, Terminal} from "lucide-react"
+import {Activity, MessageSquare, RefreshCw, SlidersHorizontal, Terminal, Ticket} from "lucide-react"
 import {Fragment, type ReactNode} from "react"
 import {AgentIcon} from "@/entities/conversations/agent-icon"
 import {uiText} from "@/shared/i18n"
@@ -60,6 +60,12 @@ export function SettingsPage() {
       cards: ["environmentSettingsTitle", "terminalTitle", "mcpSettingsTitle", "browserAccessTitle"],
     },
     {
+      id: "settings-issue-sources",
+      label: uiText("Issue 来源"),
+      Icon: Ticket,
+      cards: ["issueSourcesHeading"],
+    },
+    {
       id: "settings-diagnostics",
       label: uiText("诊断"),
       Icon: Activity,
@@ -67,6 +73,14 @@ export function SettingsPage() {
     },
   ]
   const cards: Record<string, ReactNode> = {
+    issueSourcesHeading: (
+      <Card
+        className="settings-card gap-0 rounded-none border-0 border-b border-border bg-transparent py-4 shadow-none"
+        aria-labelledby="issueSourcesHeading"
+      >
+        <div id="issueSourcesMount" />
+      </Card>
+    ),
     agentPromptsHeading: (
       <Card
         className="settings-card gap-0 rounded-none border-0 border-b border-border bg-transparent py-4 shadow-none"

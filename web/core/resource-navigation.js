@@ -42,7 +42,8 @@ function focusResourcePage() {
   if (document.activeElement?.matches('[data-directory-path]') || document.body.classList.contains('project-tool-page')) return;
   if (state.view === 'projects' && projectDetailOpen) ($('#projectDetail h2') || $('#projectDetail [data-action="project-list"]'))?.focus({preventScroll:true});
   else if (state.view === 'projects' && !document.activeElement?.closest('#projectListPane')) $('#panelTitle').focus({preventScroll:true});
-  else if (state.view === 'issues') $('#issuesHeading').focus({preventScroll:true});
+  else if (state.view === 'issues') $('#issuesHeading')?.focus({preventScroll:true});
+  else if (state.view === 'tasks') $('#tasksHeading')?.focus({preventScroll:true});
   else if (state.view === 'sessions') $('#sessionBrowserSearch')?.focus({preventScroll:true});
 }
 

@@ -70,7 +70,7 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await resource.locator('[data-resource-kind="project-list"] [role="tab"]').click();
   await expect(activeResource().getByRole('searchbox',{name:'搜索',exact:true})).toHaveValue('Browser fixture');
   await page.locator('.window-destinations [data-view="issues"]').click();
-  await expect(activeResource().locator('#openLinear')).toHaveAttribute('href','https://linear.app/');
+  await expect(activeResource().getByRole('button',{name:'配置 Issue 来源',exact:true})).toBeVisible();
   await resource.locator('summary[aria-label="标签页与最近访问"]').click();
   await resource.getByRole('button',{name:'关闭其他标签页',exact:true}).click();
   await resource.locator('summary[aria-label="标签页与最近访问"]').press('Escape');

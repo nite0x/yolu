@@ -67,6 +67,12 @@ async function harness(t, readOnly = true, {origin = 'http://localhost:4317', pi
       if (options.method === 'PUT') data.default_agent = body.provider;
       result = {provider:data.default_agent || 'codex'};
     }
+    else if (url === '/api/settings/agent-instructions') {
+      if (options.method === 'PUT') data.agent_instructions = {...body, revision:(data.agent_instructions?.revision || 0) + 1};
+      result = data.agent_instructions || {enabled:false,text:'',revision:0};
+    }
+    else if (url === '/api/agent-prompts') result = {catalog:[],calls:[]};
+    else if (/^\/api\/sessions\/[^/]+\/tasks$/.test(url)) result = {tasks:[]};
     else if (url === '/api/settings/browser-access') result = {enabled:false,port:4318,code:'',running:false,error:'',can_manage:true,addresses:[]};
     else if (url === '/api/settings/codex') result = {platform:'linux',user:'tester',codex_home:'/home/tester/.codex',cli_path:'/usr/bin/codex',candidates:['/usr/bin/codex'],version:'codex-cli test',checked_at:'2026-11-04T12:00:00Z',status:'ok',checks:[{id:'cli',name:'CLI 安装与版本',status:'ok',message:'codex-cli test'}]};
     else if (url.startsWith('/api/settings/conversation-defaults?provider=agy')) {

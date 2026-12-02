@@ -78,6 +78,22 @@ if (watch) {
   await buildModule(terminalOptions);
 }
 
+// Task and Issue consoles are opened on demand inside retained resource readers.
+// Keep their React islands out of the initial conversation/application bundle.
+const taskPagesOptions = {
+  absWorkingDir: fileURLToPath(new URL('../', import.meta.url)),
+  entryPoints: {'task-pages': 'frontend/entrypoints/task-pages.ts', 'issue-sources': 'frontend/entrypoints/issue-sources.ts'}, outdir: 'web/ui',
+  bundle: true, format: 'esm', target: ['es2022'], jsx: 'automatic',
+  minify: true, legalComments: 'linked',
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+};
+if (watch) {
+  const taskPages = await context(taskPagesOptions);
+  await taskPages.watch();
+} else {
+  await buildModule(taskPagesOptions);
+}
+
 // Load the shared locale before application, terminal and chat controllers.
 await buildModule({
   absWorkingDir: fileURLToPath(new URL('../', import.meta.url)),

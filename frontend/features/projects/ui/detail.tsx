@@ -1,4 +1,4 @@
-import {Activity, ChevronRight, Folder, GitBranchPlus, Maximize2, MessageSquare, MoreHorizontal, Pencil, Plus, RefreshCw, X} from "lucide-react"
+import {Activity, ChevronRight, Folder, ListTodo, GitBranchPlus, Maximize2, MessageSquare, MoreHorizontal, Pencil, Plus, RefreshCw, X} from "lucide-react"
 import {uiText} from "@/shared/i18n"
 import {NativeSelect, NativeSelectOption} from "@/shared/ui/primitives/native-select"
 import {Action} from "@/shared/ui/actions/button"
@@ -76,6 +76,7 @@ export function ProjectDetail({project, tool, view}: {project: Project; tool: Pr
         <details className="workspace-project-details project-more"><summary title={uiText("更多项目操作")} aria-label={uiText("更多项目操作")}><MoreHorizontal aria-hidden="true" /></summary>
           <div className="workspace-project-details-body">
             <Action action="project-conversation-new" id={project.id} data-path={project.path} variant="ghost" disabled={!!project.error || !directoryUsable(main?.tree) || readOnly}><Plus aria-hidden="true" />{uiText("新建对话")}</Action>
+            <Action action="project-task-new" id={project.id} variant="ghost" disabled={readOnly}><ListTodo aria-hidden="true" />{uiText("创建任务")}</Action>
             <Action action="project-refresh" id={project.id} variant="ghost"><RefreshCw aria-hidden="true" />{uiText("刷新 Git 状态")}</Action>
             <Action action="git-open" id={project.id} variant="ghost" disabled={!!project.error}>{uiText("Git 操作 · 分支管理")}</Action>
             <Action action="project-open-remote" id={project.id} data-path={project.path} variant="ghost" disabled={!!project.error}>{uiText("打开远端仓库")}</Action>

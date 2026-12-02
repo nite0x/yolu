@@ -632,7 +632,10 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   await restored.locator('textarea.aui-composer-input').press('Enter');
   await expect(restored.getByText('Reviewed the selected directory.', {exact:true})).toBeVisible();
   const calls = (await app.providerLog()).trim().split('\n').map(JSON.parse);
-  const start = calls.find(call => call.rpc === 'thread/start' && call.params.developerInstructions?.startsWith('You are Yolu Assistant'));
+  // Prompt fragments may include questions or saved user instructions before
+  // the Assistant fragment. Identify the actual MCP-enabled Assistant thread.
+  const start = calls.find(call => call.rpc === 'thread/start' && call.params.config?.mcp_servers?.yolu_builtin?.enabled && call.params.developerInstructions?.includes('You are Yolu Assistant'));
+  assert(start, 'the Assistant startup includes its prompt fragment and registered MCP server');
   const resume = calls.find(call => call.rpc === 'thread/resume' && call.params.threadId === session.id && call.params.config?.mcp_servers?.yolu_builtin);
   assert.deepEqual(start.params.config.mcp_servers.yolu_builtin.enabled_tools, ['list_projects', 'get_project']);
   assert.deepEqual(resume?.params.config.mcp_servers.yolu_builtin, start.params.config.mcp_servers.yolu_builtin);

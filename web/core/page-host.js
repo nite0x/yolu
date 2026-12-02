@@ -207,7 +207,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
 
   function normalize(value) {
     const snapshot = value && typeof value === 'object' ? value : {};
-    const route = typeof snapshot.route === 'string' && /^\/(projects(?:\/[\w-]+(?:\/(?:git|worktrees))?)?|sessions|files|terminals|settings|issues)(?:\?[^#]*)?$/.test(snapshot.route) ? snapshot.route : '/sessions';
+    const route = typeof snapshot.route === 'string' && /^\/(projects(?:\/[\w-]+(?:\/(?:git|worktrees))?)?|sessions|files|terminals|settings|issues(?:\/[\w-]+)?|tasks(?:\/[\w-]+)?)(?:\?[^#]*)?$/.test(snapshot.route) ? snapshot.route : '/sessions';
     return {...snapshot, route, environment:typeof snapshot.environment === 'string' ? snapshot.environment : 'local', title:typeof snapshot.title === 'string' ? snapshot.title.slice(0, 200) : uiText("对话"), kind:route.split('/')[1].split('?')[0]};
   }
   function send(page, type, detail = {}) {
@@ -748,12 +748,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const expanded = sidebarExpanded();
     const mac = document.documentElement.getAttribute('data-workhub-platform') === 'macos';
     const toolbarWidth = expanded ? Math.min(listWidth, innerWidth) : navigationRailWidth();
-    const toolbarHeight = expanded && mac && toolbarWidth < 270 ? 72 : 36;
+    const toolbarHeight = expanded && mac && toolbarWidth < 300 ? 72 : 36;
     document.body.style.setProperty('--workspace-navigation-width', navigationWidth() + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-width', toolbarWidth + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-height', toolbarHeight + 'px');
     document.body.toggleAttribute('data-workspace-sidebar-collapsed', !expanded);
-    header.toggleAttribute('data-wrapped', expanded && mac && toolbarWidth < 270);
+    header.toggleAttribute('data-wrapped', expanded && mac && toolbarWidth < 300);
     const width = listWidth + 'px';
     document.body.style.setProperty('--workspace-conversation-list-width', width);
     navigation?.frame.contentDocument?.documentElement?.style.setProperty('--workspace-shared-list-width', width);

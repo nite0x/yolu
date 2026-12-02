@@ -14,7 +14,7 @@ export function normalizeResourcePath(value: string): string {
   return prefix + parts.join("/")
 }
 
-type ResourceReference = Pick<RightPanelTab, "kind" | "cwd" | "path" | "projectId" | "mode" | "sessionId" | "bindingId">
+type ResourceReference = Pick<RightPanelTab, "kind" | "cwd" | "path" | "projectId" | "mode" | "sessionId" | "bindingId" | "resourceId">
 interface ResourceDefinition {
   view: "files" | "page"
   title: () => string
@@ -46,7 +46,10 @@ export const resourceRegistry: Record<ResourceKind, ResourceDefinition> = {
   worktree: {view: "page", title: () => uiText("工作目录"), defaultWidth: 680, valid: input => projectValid(input) && !!input.cwd?.trim(), identity: input => [input.projectId || "", normalizeResourcePath(input.cwd)], route: input => projectRoute(input) + directoryRoute(input)},
   "project-git": {view: "page", title: () => uiText("Git 操作 · 分支管理"), defaultWidth: 760, valid: projectValid, identity: input => [input.projectId || "", normalizeResourcePath(input.cwd)], route: input => `${projectRoute(input)}/git${input.cwd ? `?${new URLSearchParams({path:input.cwd})}` : ""}`},
   "project-worktrees": {view: "page", title: () => uiText("工作目录"), defaultWidth: 680, valid: projectValid, identity: input => [input.projectId || "", normalizeResourcePath(input.cwd)], route: input => `${projectRoute(input)}/worktrees${directoryRoute(input)}`},
-  "issue-list": {view: "page", title: () => uiText("任务"), defaultWidth: 620, valid: () => true, identity: () => ["linear"], route: () => "/issues"},
+  "issue-list": {view: "page", title: () => "Issues", defaultWidth: 620, valid: () => true, identity: () => [], route: () => "/issues"},
+  issue: {view: "page", title: () => "Issue", defaultWidth: 680, valid: input => typeof input.resourceId === "string" && /^[\w-]+$/.test(input.resourceId), identity: input => [input.resourceId || ""], route: input => `/issues/${input.resourceId}`},
+  "task-list": {view: "page", title: () => uiText("任务"), defaultWidth: 660, valid: () => true, identity: () => [], route: () => "/tasks"},
+  task: {view: "page", title: () => uiText("任务"), defaultWidth: 760, valid: input => typeof input.resourceId === "string" && /^[\w-]+$/.test(input.resourceId), identity: input => [input.resourceId || ""], route: input => `/tasks/${input.resourceId}`},
 }
 
 export function isResourceKind(value: unknown): value is ResourceKind {
@@ -63,6 +66,9 @@ export function resourceFromSnapshot(snapshot: PageSnapshot): RightPanelTabInput
   if (route === "/files" && snapshot.file) return {...base, ...snapshot.file, kind: "file"}
   if (route === "/projects") return {...base, kind: "project-list"}
   if (route === "/issues") return {...base, kind: "issue-list"}
+  if (route === "/tasks") return {...base, kind: "task-list"}
+  const taskIssue = route.match(/^\/(issues|tasks)\/([\w-]+)$/)
+  if (taskIssue) return {...base, kind: taskIssue[1] === "tasks" ? "task" : "issue", resourceId: taskIssue[2]}
   const match = route.match(/^\/projects\/([\w-]+)(?:\/(git|worktrees))?$/)
   if (!match) return null
   const params = new URLSearchParams(query)

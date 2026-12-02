@@ -106,7 +106,19 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} preserves file 
   await expect(f.locator('#gitWorktree')).toHaveValue(app.repository);
   await expect(f.locator('#gitContext')).toContainText('main');
   await expect(f.locator('#gitError')).toBeHidden();
+  if(entry==='desktop-chrome') {
+   const close=await f.locator('#gitDialog .close-dialog').first().boundingBox();
+   const native=await page.locator('.workhub-window-actions').boundingBox();
+   assert(close&&native);
+   assert(close.x+close.width<=native.x || close.y>=native.y+native.height, 'Native window controls do not cover the Git page close action');
+  }
   await f.locator('#gitDialog .close-dialog').first().click();
+  if(entry==='desktop-chrome') {
+   const create=await f.locator('[data-action="new-worktree"]').boundingBox();
+   const native=await page.locator('.workhub-window-actions').boundingBox();
+   assert(create&&native);
+   assert(create.x+create.width<=native.x || create.y>=native.y+native.height, 'Native window controls do not cover Project header actions');
+  }
   await f.locator('[data-action="new-worktree"]').click();
   await f.locator('#worktreeSlug').fill('frontend-regression');
   await expect(f.locator('#worktreeBranch')).toHaveValue('codex/frontend-regression');

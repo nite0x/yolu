@@ -1,6 +1,6 @@
 import type {ResourceViewState} from "@/core/page-protocol"
 
-export type ResourceKind = "file" | "project-list" | "project" | "worktree" | "project-git" | "project-worktrees" | "issue-list"
+export type ResourceKind = "file" | "project-list" | "project" | "worktree" | "project-git" | "project-worktrees" | "issue-list" | "issue" | "task-list" | "task"
 export type ResourceDisplayMode = "side" | "expanded" | "focus"
 
 export type RightPanelFileMode = "all" | "working" | "index"
@@ -13,6 +13,7 @@ export interface RightPanelTab {
   cwd: string
   route?: string
   path?: string
+  resourceId?: string
   projectId?: string
   sessionId?: string
   bindingId?: string
@@ -33,6 +34,7 @@ export interface RightPanelTabInput {
   cwd: string
   route?: string
   path?: string
+  resourceId?: string
   projectId?: string
   sessionId?: string
   bindingId?: string

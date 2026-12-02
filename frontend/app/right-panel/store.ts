@@ -42,7 +42,7 @@ export function deriveRightTabTitle(input: Pick<RightPanelTabInput, "title" | "p
  * or directory explorer focuses the existing tab instead of creating duplicates.
  */
 export function rightTabIdentity(
-  tab: Pick<RightPanelTab, "kind" | "environment" | "cwd" | "path" | "projectId" | "sessionId" | "bindingId" | "mode">,
+  tab: Pick<RightPanelTab, "kind" | "environment" | "cwd" | "path" | "projectId" | "sessionId" | "bindingId" | "resourceId" | "mode">,
 ): string {
   return JSON.stringify([tab.kind, tab.environment || "local", ...resourceRegistry[tab.kind].identity(tab)])
 }
@@ -69,9 +69,10 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
     if (!isRecord(item)) continue
     if (!isResourceKind(item.kind)) continue
     if (typeof item.cwd !== "string") continue
+    const resourceId = typeof item.resourceId === "string" && /^[\w-]+$/.test(item.resourceId) ? item.resourceId : undefined
     const projectId = typeof item.projectId === "string" && item.projectId.trim() ? item.projectId : undefined
     const sessionId = typeof item.sessionId === "string" && item.sessionId.trim() ? item.sessionId : undefined
-    if (!resourceRegistry[item.kind].valid({kind: item.kind, cwd: item.cwd, projectId, sessionId})) continue
+    if (!resourceRegistry[item.kind].valid({kind: item.kind, cwd: item.cwd, projectId, sessionId, resourceId})) continue
     const mode: RightPanelFileMode =
       item.mode === "working" || item.mode === "index" ? item.mode : "all"
     const path = typeof item.path === "string" && item.path.trim() ? item.path : undefined
@@ -95,6 +96,7 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
       }),
       cwd: item.cwd,
       ...(path ? { path } : {}),
+      ...(resourceId ? { resourceId } : {}),
       ...(projectId ? { projectId } : {}),
       ...(sessionId ? { sessionId } : {}),
       ...(bindingId ? { bindingId } : {}),
@@ -207,6 +209,7 @@ export function createRightPanelStore(
         title: deriveRightTabTitle({ title: input.title || (kind !== "file" ? resourceRegistry[kind].title() : undefined), path, cwd: input.cwd, mode }),
         cwd: input.cwd,
         ...(path ? { path } : {}),
+        ...(input.resourceId ? { resourceId: input.resourceId } : {}),
         ...(input.projectId ? { projectId: input.projectId } : {}),
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(input.bindingId ? { bindingId: input.bindingId } : {}),

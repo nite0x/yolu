@@ -117,18 +117,12 @@ function readRoute() {
   const project = route.match(/^\/projects\/([a-zA-Z0-9_-]+)(?:\/(git|worktrees))?$/);
   state.selectedProject = project ? project[1] : null;
   projectDetailOpen = !!project;
-  state.view = route === '/settings' ? 'settings' : route === '/issues' ? 'issues' : route === '/projects' || project ? 'projects' : 'sessions';
+  state.view = route === '/settings' ? 'settings' : /^\/issues(?:\/[\w-]+)?$/.test(route) ? 'issues' : /^\/tasks(?:\/[\w-]+)?$/.test(route) ? 'tasks' : route === '/projects' || project ? 'projects' : 'sessions';
   $('#projectFilters').open = false;
   readResourceLocation(rawRoute);
   window.dispatchEvent(new CustomEvent('workhub:route-read'));
 }
 
-$('#openLinear').addEventListener('click', async event => {
-  if (!document.documentElement.hasAttribute('data-workhub-platform')) return;
-  event.preventDefault();
-  try { await api('/api/issues/open-linear', {method:'POST',environment:'local'}); }
-  catch (error) { toast(error.message,true); }
-});
 
 function navigate(route) {
   if (window.WorkHubPage?.openResource?.({route,environment:activeEnvironment})) return;
@@ -163,10 +157,13 @@ function render() {
   let title = uiText("对话");
   if (projectsView) title = state.projects.find(p => projectDetailOpen && p.id === state.selectedProject)?.name || uiText("项目");
   else if (state.view === 'settings') title = uiText("设置");
-  else if (state.view === 'issues') title = uiText("任务");
+  else if (state.view === 'issues') title = 'Issues';
+  else if (state.view === 'tasks') title = uiText("任务");
   document.title = title + ' · Yolu';
   $('#settingsPage').hidden = state.view !== 'settings';
   $('#issuesPage').hidden = state.view !== 'issues';
+  $('#tasksPage').hidden = state.view !== 'tasks';
+  syncTaskPages();
   $('#workContent').hidden = !projectsView;
   $('#sessionsPage').hidden = !sessionsView;
   $('#projectCount').textContent = state.loaded ? state.projects.length : '…';
@@ -200,6 +197,28 @@ function render() {
   refreshProjectConversations();
 }
 
+function publishTaskResourceTitle(title) {document.title = title + ' · Yolu';}
+function syncTaskPages() {
+  const context = {
+    request: api, environment: activeEnvironment, route: location.hash.slice(1),
+    projects: state.projects, navigate, publishTitle:publishTaskResourceTitle,
+    openConversation: id => {
+      const snapshot = {route:'/sessions',environment:activeEnvironment,title:uiText("对话"),conversation:{scope:{kind:'all'},selected:conversationEnvironmentKey(activeEnvironment,id),pane:'detail'}};
+      if (window.WorkHubPage) {
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot});
+      } else {
+        navigate('/sessions');
+        if (typeof selectConversation === 'function') selectConversation(conversationEnvironmentKey(activeEnvironment,id));
+      }
+    },
+  };
+  const active = window.WorkHubPage?.active !== false && !document.hidden;
+  window.WorkHubUI.renderIssuePage($('#issuesPage'), {...context, active:active && state.view === 'issues'});
+  window.WorkHubUI.renderTaskPage($('#tasksPage'), {...context, active:active && state.view === 'tasks'});
+}
+window.addEventListener('workhub:page-visibility', syncTaskPages);
+document.addEventListener('visibilitychange', syncTaskPages);
+
 async function handleAction(action, target) {
   if (state.busy) return;
   const id = target.dataset.id;
@@ -208,6 +227,7 @@ async function handleAction(action, target) {
   if (action === 'select-project') { saveProjectListView(target); navigate('/projects/' + id); return; }
   if (action === 'jump-project') { navigate(target.hash.slice(1)); return; }
   if (action === 'project-list') { navigate('/projects'); return; }
+  if (action === 'project-task-new') { navigate('/tasks?' + new URLSearchParams({create:'1',project:id})); return; }
   if (action === 'project-filter') {
     projectFilter = target.dataset.filter;
     const picker = $('#projectFilters');

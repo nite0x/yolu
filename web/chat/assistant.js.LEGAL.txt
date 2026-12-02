@@ -117,6 +117,7 @@ lucide-react/dist/esm/icons/hand.mjs:
 lucide-react/dist/esm/icons/image-off.mjs:
 lucide-react/dist/esm/icons/image.mjs:
 lucide-react/dist/esm/icons/info.mjs:
+lucide-react/dist/esm/icons/list-todo.mjs:
 lucide-react/dist/esm/icons/list-tree.mjs:
 lucide-react/dist/esm/icons/loader-circle.mjs:
 lucide-react/dist/esm/icons/loader.mjs:

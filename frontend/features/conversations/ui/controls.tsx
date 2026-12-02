@@ -1,6 +1,6 @@
 import {uiText} from "@/shared/i18n"
 import {memo, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject} from "react"
-import {ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, GaugeIcon, GitForkIcon, LoaderCircleIcon, MoreHorizontalIcon, PencilIcon, PinIcon, PinOffIcon, RefreshCwIcon, SearchIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, ShieldQuestionMarkIcon, XIcon, ZapIcon} from "lucide-react"
+import {ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, GaugeIcon, ListTodo, GitForkIcon, LoaderCircleIcon, MoreHorizontalIcon, PencilIcon, PinIcon, PinOffIcon, RefreshCwIcon, SearchIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, ShieldQuestionMarkIcon, XIcon, ZapIcon} from "lucide-react"
 import {Collapsible, DropdownMenu, Popover} from "radix-ui"
 import {TooltipIconButton} from "../components/assistant-ui/elements/tooltip-icon-button"
 import {Button} from "@/shared/ui/primitives/button"
@@ -224,6 +224,7 @@ export function ChatSessionMenu({controller, portal, onSearch}: ControlsProps & 
       <DropdownMenu.Portal container={portal.current}><DropdownMenu.Content className={`${overlayClass} chat-session-menu`} align="end" sideOffset={8} collisionPadding={12} onCloseAutoFocus={event => {if (editor || searchSelected.current) event.preventDefault(); searchSelected.current = false;}}>
         <DropdownMenu.Item className="chat-menu-item" onSelect={() => {searchSelected.current = true; onSearch();}}><SearchIcon />{uiText("查找消息")}</DropdownMenu.Item>
         <DropdownMenu.Item className="chat-menu-item" disabled={s.loading} onSelect={() => void controller.history()}><RefreshCwIcon />{uiText("刷新历史")}</DropdownMenu.Item>
+        {!readOnly && controller.options.openTask && <DropdownMenu.Item className="chat-menu-item" onSelect={() => controller.options.openTask?.()}><ListTodo />{uiText("从对话创建任务")}</DropdownMenu.Item>}
         {!readOnly && <>
         <DropdownMenu.Separator className="my-1 border-t" />
         <DropdownMenu.Item className="chat-menu-item" onSelect={() => openEditor("rename")}><PencilIcon />{uiText("重命名")}</DropdownMenu.Item>

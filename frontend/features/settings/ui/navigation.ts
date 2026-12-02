@@ -6,6 +6,7 @@ export function setupSettingsNavigation() {
   if (page) setupHelpTips(page)
   const scroller = page?.querySelector<HTMLElement>(".settings-sections") || page?.closest("main")
   let frame = 0
+  let routeFrame = 0
   const mark = (id: string) =>
     page?.querySelectorAll<HTMLElement>("[data-settings-section]").forEach((button) => {
       if (button.dataset.settingsSection === id) button.setAttribute("aria-current", "location")
@@ -40,6 +41,23 @@ export function setupSettingsNavigation() {
     const section = button.dataset.settingsSection
     if (section) mark(section)
   }
+  const followRoute = () => {
+    cancelAnimationFrame(routeFrame)
+    const [route, query = ""] = location.hash.slice(1).split("?")
+    if (route !== "/settings") return
+    const section = new URLSearchParams(query).get("section")
+    if (!section || !/^[a-z-]+$/.test(section)) return
+    routeFrame = requestAnimationFrame(() => {
+      const id = `settings-${section}`
+      const heading = page?.querySelector<HTMLElement>(`#${id}-title`)
+      heading?.scrollIntoView({block: "start"})
+      heading?.focus({preventScroll: true})
+      if (heading) mark(id)
+    })
+  }
+  followRoute()
+  window.addEventListener("workhub:route-read", followRoute)
+  window.addEventListener("hashchange", followRoute)
   page?.addEventListener("click", jump)
   scroller?.addEventListener("scroll", track, {passive: true})
   window.addEventListener(
@@ -48,6 +66,9 @@ export function setupSettingsNavigation() {
       page?.removeEventListener("click", jump)
       scroller?.removeEventListener("scroll", track)
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(routeFrame)
+      window.removeEventListener("workhub:route-read", followRoute)
+      window.removeEventListener("hashchange", followRoute)
     },
     {once: true},
   )

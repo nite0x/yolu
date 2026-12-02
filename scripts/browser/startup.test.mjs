@@ -32,7 +32,7 @@ for (const entry of ['browser', 'desktop-chrome']) {
       await expect(page.locator('#page-workspace')).toHaveCount(0);
       await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy', 'true');
       await first.click();
-      await expect(reader.getByText('First conversation', {exact:true}).first()).toBeVisible();
+      await expect(reader.getByRole('heading', {name:'First conversation', exact:true})).toBeVisible();
       const editor = reader.locator('textarea.aui-composer-input');
       await editor.fill('Draft kept while discovery is pending');
       const retained = await page.locator('iframe.workspace-page:visible').elementHandle();
@@ -43,7 +43,7 @@ for (const entry of ['browser', 'desktop-chrome']) {
       await expect(editor).toHaveValue('Draft kept while discovery is pending');
       assert(await retained.evaluate(node => node.isConnected && !node.hidden));
       await first.click();
-      await expect(reader.getByText('First conversation', {exact:true}).first()).toBeVisible();
+      await expect(reader.getByRole('heading', {name:'First conversation', exact:true})).toBeVisible();
       refresh.resolve();
       await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy', 'false');
       await expect(first).toBeVisible();

@@ -5,6 +5,7 @@ import {createAccessController} from "./access-controller"
 import {createAgentSettingsController} from "./agent-controller"
 import {control as $} from "./controls"
 import {createDiagnosticsController, type DiagnosticViews} from "./diagnostics-controller"
+import {mountLazyIssueSourceSettings} from "./issue-sources-loader"
 import {mountPreferences} from "./preferences"
 import {createTerminalSettingsController} from "./terminal-controller"
 
@@ -17,12 +18,15 @@ export function createSettingsController(host: SettingsHost, views: DiagnosticVi
   const access = createAccessController(host)
   const terminal = createTerminalSettingsController(host, saves)
   const disposePreferences = mountPreferences(host, saves)
+  const issueSources = mountLazyIssueSourceSettings(host)
+  window.addEventListener("pagehide", () => issueSources.dispose(), {once: true})
   window.addEventListener("pagehide", disposePreferences, {once: true})
   return {
     enqueue: saves.enqueue,
     terminal,
     setUnregistered: diagnostics.setUnregistered,
     refresh() {
+      issueSources.refresh()
       diagnostics.refresh()
       agents.refresh()
       access.refresh()
