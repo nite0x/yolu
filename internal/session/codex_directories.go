@@ -22,7 +22,7 @@ type codexPermissionProfile struct {
 
 const assistantMCPName = "yolu_builtin"
 
-func (a *Service) configureCodexThread(ctx context.Context, client codex.LiveClient, params map[string]any, plan model.LaunchPlan, permission string) error {
+func (a *Service) configureCodexThreadBase(ctx context.Context, client codex.LiveClient, params map[string]any, plan model.LaunchPlan, permission string) error {
 	if plan.YoluAssistant {
 		if len(a.AssistantMCP) == 0 || a.Execution.Remote != nil {
 			return fmt.Errorf("当前执行环境无法启动 Yolu 助手")

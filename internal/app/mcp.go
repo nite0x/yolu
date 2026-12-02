@@ -58,6 +58,7 @@ func runMCP(args []string) error {
 	flags := flag.NewFlagSet("yolu-backend --mcp", flag.ContinueOnError)
 	dataDir := flags.String("data", platform.DefaultDataDir(), "data directory of the running Yolu backend")
 	memoryTools := flags.Bool("memory", false, "enable scoped conversation memory tools")
+	taskTools := flags.Bool("task", false, "enable scoped task context tools")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -65,7 +66,7 @@ func runMCP(args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || *dataDir == "" {
-		return errors.New("usage: yolu-backend --mcp [--data DIRECTORY] [--memory]")
+		return errors.New("usage: yolu-backend --mcp [--data DIRECTORY] [--memory | --task]")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -79,6 +80,17 @@ func runMCP(args []string) error {
 			return errors.New("Yolu memory requires a conversation grant")
 		}
 		server = newMemoryMCP(*dataDir, client, grant)
+	}
+	if *taskTools {
+		if *memoryTools {
+			return errors.New("choose one scoped MCP server")
+		}
+		grant, err := taskMCPGrant()
+		if err != nil {
+			return err
+		}
+		client.Timeout = 20 * time.Second
+		server = newTaskMCP(*dataDir, client, grant)
 	}
 	err := server.Run(ctx, &mcp.StdioTransport{})
 	if errors.Is(err, context.Canceled) {

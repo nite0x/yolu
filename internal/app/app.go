@@ -9,11 +9,13 @@ import (
 
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/execution"
+	"worktree-hub/internal/issue"
 	"worktree-hub/internal/memory"
 	"worktree-hub/internal/model"
 	"worktree-hub/internal/platform"
 	"worktree-hub/internal/project"
 	"worktree-hub/internal/session"
+	"worktree-hub/internal/task"
 	"worktree-hub/internal/terminal"
 )
 
@@ -22,6 +24,10 @@ type App struct {
 	Projects            *project.Service
 	Sessions            *session.Service
 	Terminals           *terminal.Manager
+	Issues              *issue.Service
+	Tasks               *task.Service
+	taskExecution       *taskExecutionCoordinator
+	taskTools           taskToolGrants
 	token               string
 	environments        *environmentHub
 	shutdown            func()
@@ -46,6 +52,8 @@ func openAppForExecution(dataDir, root string, remote *execution.Client) (*App, 
 	projects := project.New(env)
 	projects.ReserveWorktree = sessions.ReserveWorktree
 	a := &App{Execution: env, Projects: projects, Sessions: sessions, Terminals: terminal.New(), token: model.NewID() + model.NewID(), pickDirectory: platform.PickDirectory}
+	a.Issues = issue.New(env.Store, env.DataDir)
+	a.Tasks = task.New(env.Store)
 	if remote == nil {
 		if runtime.GOOS == "darwin" {
 			a.openWorkspaceFile = platform.OpenMacFile
@@ -67,6 +75,10 @@ func openAppForExecution(dataDir, root string, remote *execution.Client) (*App, 
 		projects.CheckWorktreeIdle = a.checkTerminalWorktree
 		projects.ReserveWorktree = a.reserveWorktree
 	}
+	if err := a.setupTaskExecution(); err != nil {
+		a.Close()
+		return nil, err
+	}
 	return a, nil
 }
 
@@ -75,6 +87,11 @@ func openAppForExecution(dataDir, root string, remote *execution.Client) (*App, 
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.Execution.Closing.Store(true)
+		a.closeTaskExecution()
+		a.taskTools.close()
+		if a.Issues != nil {
+			a.Issues.Close()
+		}
 		if a.voice != nil {
 			a.voice.Close()
 		}
