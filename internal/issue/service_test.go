@@ -385,3 +385,72 @@ func TestIssueUpdateComparisonKeepsExactSubsecondChronology(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionRemovalHidesTombstoneAndPreservesIssueHistory(t *testing.T) {
+	provider := &fixtureSource{sync: func(context.Context, SyncRequest) (SyncPage, error) {
+		return SyncPage{Issues: []Issue{testIssue("A")}}, nil
+	}}
+	s, c, _ := issueTestService(t, provider)
+	ctx := context.Background()
+	if err := s.Sync(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.Enabled = false
+	if _, err := s.SaveConnection(ctx, c, ""); err != nil {
+		t.Fatal(err)
+	}
+	connections, err := s.Connections(ctx)
+	if err != nil || len(connections) != 1 || connections[0].Enabled {
+		t.Fatal("disable should retain a configurable connection", err)
+	}
+	for range 2 {
+		if err = s.RemoveConnection(ctx, c.ID); err != nil {
+			t.Fatal("removal must be idempotent", err)
+		}
+	}
+	connections, err = s.Connections(ctx)
+	if err != nil || len(connections) != 0 {
+		t.Fatalf("removed connection remains visible: %+v %v", connections, err)
+	}
+	cached, err := s.Get(ctx, issueID(c.ID, "A"))
+	if err != nil || cached.Title != "Issue A" {
+		t.Fatal("removing a source destroyed cached history", err)
+	}
+	c.Enabled = true
+	if _, err = s.SaveConnection(ctx, c, ""); err == nil {
+		t.Fatal("removed source was silently resurrected")
+	}
+	if _, err = s.Validate(ctx, c.ID); err == nil {
+		t.Fatal("removed source performed a remote operation")
+	}
+	if _, err = s.SaveScope(ctx, Scope{ConnectionID: c.ID, ExternalID: "another", Kind: "repository", Enabled: true}); err == nil {
+		t.Fatal("removed source accepted a new synchronization scope")
+	}
+}
+
+func TestIssueMigrationUpgradesExistingConnectionsWithTombstoneColumn(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE issue_source_connections(id TEXT PRIMARY KEY,provider_id TEXT NOT NULL,name TEXT NOT NULL,credential_ref TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,allow_write INTEGER NOT NULL DEFAULT 0,sync_interval_seconds INTEGER NOT NULL DEFAULT 300,config TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);INSERT INTO issue_source_connections(id,provider_id,name,created_at,updated_at)VALUES('old','github','Existing','2026-01-01','2026-01-01')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = store.MigrateIssues(tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var removed string
+	if err = db.QueryRow("SELECT removed_at FROM issue_source_connections WHERE id='old'").Scan(&removed); err != nil || removed != "" {
+		t.Fatal("existing source identity was not preserved", err)
+	}
+}

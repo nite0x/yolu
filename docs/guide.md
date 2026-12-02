@@ -137,13 +137,43 @@ Conversation management includes renaming, local pinning, native Codex archive/r
 
 ## Navigation, panes and embedded terminals
 
-Use the shared conversation navigator to open Projects, Issues or Settings. Search and group by project, or switch to Recent to see the latest conversations across environments. On narrow windows, open the navigator from the header. Conversations support recursive horizontal and vertical split panes (up to six panes by default).
+Use the shared conversation navigator to open Projects, Issues, Tasks or Settings. Search and group by project, or switch to Recent to see the latest conversations across environments. On narrow windows, open the navigator from the header. Conversations support recursive horizontal and vertical split panes (up to six panes by default).
 
 The new-conversation entry also offers a terminal mode. Choose an available directory and an installed shell or CLI, such as Codex, Claude Code, Gemini CLI or OpenCode, or supply a custom executable and JSON argument array. These tools use their own authentication and permission prompts. When resuming a managed conversation in the native Codex terminal, confirm that native Codex will control access. The selected directory and conversation history remain available.
 
 Switching pages or closing a terminal view leaves its process running. Reconnect from the existing-terminal list, or explicitly end the process to stop it and its children. The backend owns terminal processes and retains a bounded output buffer; stopping or restarting the backend ends those processes and does not restore them afterward.
 
 Project collections retain their execution environment. Edit a project icon or color from its detail header.
+
+## Issues and task execution
+
+Configure GitHub, Linear or a trusted local provider in **Settings → Issue
+Sources**. Add a connection, validate it, select repositories, teams or projects,
+and synchronize. The Issues page reads the local cache and keeps the tracker's
+original status visible. A connection's remote-write permission is separate from
+read/synchronization permission. No built-in provider is authorized by default.
+
+Create a Task from an Issue, from a project or conversation, or directly from
+Tasks. Add the objective, acceptance criteria and a project. Select the original
+checkout, link an existing worktree or prepare a dedicated one. Assign an agent,
+then start execution or request a proposed plan. Review and explicitly confirm
+AI proposals before applying their subtasks. Prerequisites must complete before
+dependent execution starts.
+
+Task and Issue details open as independent resource tabs. They preserve the
+current conversation and its unsent draft. Use **Open conversation** to navigate
+explicitly to a task's agent interaction. The task console separates Overview,
+Plan, Context and Results. If a source requirement changes, Context keeps the
+saved version and offers an explicit refresh; previous runs retain their version
+references.
+
+An agent finishing a run does not complete a Task. Review artifacts and evidence,
+then record acceptance. Preview delivery, select the linked Issues and confirm
+the actual comments and optional state changes before sending. Failed delivery
+can be inspected and retried independently. Interrupted or uncertain operations
+require inspecting their conversation or remote outcome before another attempt.
+Tasks archive their history without deleting projects, worktrees or
+conversations. See [the architecture and configuration guide](issue-tasks.md).
 
 ## Execution environments and WSL
 

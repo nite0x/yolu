@@ -58,7 +58,7 @@ func (s *Service) Context(ctx context.Context, id string) (Context, error) {
 	}
 	// Keep old snapshots visible for historical runs; Changed applies only to
 	// each issue's currently selected latest snapshot.
-	err = load(`SELECT s.id,s.task_id,s.issue_id,s.identifier,s.title,s.description,s.source_updated_at,s.content_hash,s.created_at,i.title,i.description,s.rowid=(SELECT MAX(x.rowid) FROM task_issue_snapshots x WHERE x.task_id=s.task_id AND x.issue_id=s.issue_id) AS is_latest FROM task_issue_snapshots s JOIN issues i ON i.id=s.issue_id WHERE s.task_id=? OR s.task_id=? ORDER BY is_latest DESC,s.rowid DESC LIMIT 300`, func(rows *sql.Rows) error {
+	err = load(`WITH latest AS (SELECT task_id,issue_id,MAX(rowid) AS latest_row FROM task_issue_snapshots WHERE task_id=? OR task_id=? GROUP BY task_id,issue_id) SELECT s.id,s.task_id,s.issue_id,s.identifier,s.title,s.description,s.source_updated_at,s.content_hash,s.created_at,i.title,i.description,s.rowid=l.latest_row AS is_latest FROM task_issue_snapshots s JOIN latest l ON l.task_id=s.task_id AND l.issue_id=s.issue_id JOIN issues i ON i.id=s.issue_id ORDER BY is_latest DESC,s.rowid DESC LIMIT 300`, func(rows *sql.Rows) error {
 		var v Snapshot
 		var latest bool
 		if e := rows.Scan(&v.ID, &v.TaskID, &v.IssueID, &v.Identifier, &v.Title, &v.Description, &v.SourceUpdatedAt, &v.ContentHash, &v.CreatedAt, &v.CurrentTitle, &v.CurrentDescription, &latest); e != nil {
@@ -252,6 +252,11 @@ func (s *Service) ResolveContext(ctx context.Context, id string) (ResolvedContex
 		if r.Cwd == "" {
 			return r, conflict("Assigned worktree is no longer linked")
 		}
+	} else if c.Assignment != nil && len(projects) > 0 {
+		// An explicitly saved empty worktree selection means the original
+		// project directory; it must not silently select a dedicated worktree.
+		r.Cwd = projects[0].Path
+		r.ProjectID = projects[0].ID
 	} else if len(c.Worktrees) == 1 {
 		r.Cwd = c.Worktrees[0].Path
 		r.ProjectID = c.Worktrees[0].ProjectID
@@ -290,14 +295,24 @@ func (s *Service) ResolveContext(ctx context.Context, id string) (ResolvedContex
 	if c.ActivePlan != nil {
 		b.WriteString("Confirmed plan:\n" + bounded(c.ActivePlan.Text, 6000) + "\n")
 	}
+	// Child-owned requirements override inherited versions of the same issue.
+	// Each scope's newest snapshot is ranked first in the aggregate query.
+	effective := []Snapshot{}
 	seen := map[string]bool{}
-	budget := 12000
-	for _, snap := range c.Requirements {
-		key := snap.TaskID + ":" + snap.IssueID
-		if seen[key] {
+	for _, scope := range []string{id, c.Task.ParentID} {
+		if scope == "" {
 			continue
 		}
-		seen[key] = true
+		for _, snap := range c.Requirements {
+			if snap.TaskID != scope || seen[snap.IssueID] {
+				continue
+			}
+			seen[snap.IssueID] = true
+			effective = append(effective, snap)
+		}
+	}
+	budget := 12000
+	for _, snap := range effective {
 		r.RequirementIDs = append(r.RequirementIDs, snap.ID)
 		if budget <= 0 {
 			continue

@@ -15,19 +15,19 @@ import (
 
 func encode(v any) string { b, _ := json.Marshal(v); return string(b) }
 
-const connectionColumns = "id,provider_id,name,credential_ref,enabled,allow_write,sync_interval_seconds,config,created_at,updated_at"
+const connectionColumns = "id,provider_id,name,credential_ref,enabled,allow_write,sync_interval_seconds,config,created_at,updated_at,removed_at"
 
 func scanConnection(scan func(...any) error) (Connection, error) {
 	var c Connection
 	var config string
-	err := scan(&c.ID, &c.ProviderID, &c.Name, &c.CredentialRef, &c.Enabled, &c.AllowWrite, &c.SyncIntervalSeconds, &config, &c.CreatedAt, &c.UpdatedAt)
+	err := scan(&c.ID, &c.ProviderID, &c.Name, &c.CredentialRef, &c.Enabled, &c.AllowWrite, &c.SyncIntervalSeconds, &config, &c.CreatedAt, &c.UpdatedAt, &c.removedAt)
 	if err == nil {
 		err = json.Unmarshal([]byte(config), &c.Config)
 	}
 	return c, err
 }
 func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
-	rows, err := s.Store.DB.QueryContext(ctx, "SELECT "+connectionColumns+" FROM issue_source_connections ORDER BY name,id")
+	rows, err := s.Store.DB.QueryContext(ctx, "SELECT "+connectionColumns+" FROM issue_source_connections WHERE removed_at='' ORDER BY name,id")
 	if err != nil {
 		return nil, err
 	}

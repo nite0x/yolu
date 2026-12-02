@@ -65,6 +65,7 @@ The browser-mode process runs in the foreground. Stop the test process and use i
 | `internal/execution/` | Environment execution, files, Git transport, locks and WSL helper |
 | `internal/store/`, `internal/model/` | SQLite migrations, metadata import/export and shared models |
 | `internal/codex/`, `internal/acp/`, `internal/codexcloud/` | Provider protocol clients and lifecycle operations |
+| `internal/issue/`, `internal/task/` | Issue providers/cache and task-owned goals, relationships, snapshots and execution receipts |
 | `internal/overview/` | Read-only composition of project and terminal status |
 | `internal/platform/`, `internal/httpx/` | Platform integration and shared HTTP/security helpers |
 | `frontend/entrypoints/`, `frontend/app/` | Build entries, explicit startup, application shell and feature adapter composition |

@@ -189,3 +189,14 @@ Predictions are bounded in-memory display state, never saved messages or drafts.
 `internal/acp` owns stdio JSON-RPC, common option parsing and event types. `internal/agy` and `internal/cursor` own executable discovery, startup flags, authentication, diagnostics and provider-specific option discovery. `internal/acp/conversation.go` owns session pagination, replay, prompt draining, session update decoding and cancellation. The session drivers own display projection, approvals and local records. Cursor blocking question and plan extensions use the existing shared approval/form UI and validate replies against the retained request.
 
 Cursor CLI aliases are not ACP model IDs: `auto` is represented as `default[]` in the installed protocol. Always use the IDs returned by ACP session setup. Option discovery creates a temporary empty ACP session without a model prompt and does not index it in Yolu. Cursor does not implement `session/close`; ending its dedicated subprocess releases the connection.
+
+## Optional task execution
+
+A task-related run references an existing conversation and captures its resolved
+input hash and requirement snapshot IDs. The application coordinator uses the
+same creation, turn admission, directory binding and native runtime commands as
+ordinary conversations. Task state, runtime state and source Issue state are
+independent. A completed agent turn waits for explicit task acceptance. Resource
+tab navigation does not change runtime ownership. Task-scoped local Codex MCP
+reads use revocable execution capabilities and do not expose remote-write tools.
+See [Issues and tasks](issue-tasks.md) for persistence and recovery.

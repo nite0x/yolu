@@ -24,7 +24,7 @@ File previews, directory browsing and Git diff views live in the shared right-ha
 - Each tab retains its own environment, directory, binding, file path, and diff mode independently. Switching conversations, switching multi-pane groups, or creating a new conversation does not change or close open right-panel tabs.
 - Duplicate tab titles across projects or worktrees are disambiguated automatically with their directory/environment context.
 - A header utility toggle shows or hides the right panel without discarding open tabs. The panel resizes horizontally via `setupSplitResize` (double-click resets to default width) and automatically overlays on narrow viewports so conversation panes stay readable.
-- Project/Issue navigation opens resource tabs without replacing conversations. Project links reuse stable project tabs; directory links open worktree tabs. Direct URLs and the tab menu's **Open in main page** retain the full-page entry point.
+- Project/Issue/Task navigation opens resource tabs without replacing conversations. Project links reuse stable project tabs; directory links open worktree tabs. Direct URLs and the tab menu's **Open in main page** retain the full-page entry point.
 - Pin/unpin, close other tabs, recent access and the overflow menu share one store. Closing other tabs preserves pins; opening at the 24-tab limit reports the limit without evicting a view.
 - Side, expanded and focus modes reuse the existing host geometry. Focus hides conversation surfaces without unmounting them and restores the previous mode on exit. Retained page views preserve filters and reading state; durable project view choices are stored separately from business data.
 

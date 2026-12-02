@@ -121,6 +121,9 @@ func (s *Service) credentialConnection(ctx context.Context, id string) (Connecti
 	if err != nil {
 		return c, nil, err
 	}
+	if c.removedAt != "" {
+		return c, nil, errors.New("connection has been removed")
+	}
 	p, err := s.Registry.Get(c.ProviderID)
 	if err != nil {
 		return c, nil, err
@@ -194,6 +197,9 @@ func (s *Service) SaveConnection(ctx context.Context, c Connection, token string
 		if err != nil {
 			return c, err
 		}
+		if previous.removedAt != "" {
+			return c, errors.New("removed connections cannot be edited; create a new connection")
+		}
 		if previous.ProviderID != c.ProviderID {
 			return c, errors.New("a connection cannot change provider")
 		}
@@ -216,21 +222,35 @@ func (s *Service) SaveConnection(ctx context.Context, c Connection, token string
 		return c, errors.New("invalid environment credential reference")
 	}
 	c.UpdatedAt = model.Now()
-	_, err := s.Store.DB.ExecContext(ctx, `INSERT INTO issue_source_connections(`+connectionColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,credential_ref=excluded.credential_ref,enabled=excluded.enabled,allow_write=excluded.allow_write,sync_interval_seconds=excluded.sync_interval_seconds,config=excluded.config,updated_at=excluded.updated_at`, c.ID, c.ProviderID, c.Name, c.CredentialRef, c.Enabled, c.AllowWrite, c.SyncIntervalSeconds, encode(c.Config), c.CreatedAt, c.UpdatedAt)
+	_, err := s.Store.DB.ExecContext(ctx, `INSERT INTO issue_source_connections(`+connectionColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,credential_ref=excluded.credential_ref,enabled=excluded.enabled,allow_write=excluded.allow_write,sync_interval_seconds=excluded.sync_interval_seconds,config=excluded.config,updated_at=excluded.updated_at`, c.ID, c.ProviderID, c.Name, c.CredentialRef, c.Enabled, c.AllowWrite, c.SyncIntervalSeconds, encode(c.Config), c.CreatedAt, c.UpdatedAt, "")
 	if err == nil && !c.Enabled {
 		s.CancelSync(c.ID)
 	}
 	return c, err
 }
 
-// RemoveConnection disables a historical connection rather than breaking task links.
+// RemoveConnection hides a tombstone from connection management while preserving
+// source identity, cached requirements, task links and delivery history. Native
+// credentials remain under the user's OS keychain/environment ownership.
 func (s *Service) RemoveConnection(ctx context.Context, id string) error {
+	c, err := s.Connection(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.removedAt != "" {
+		return nil
+	}
 	s.CancelSync(id)
-	return store.MustAffected(s.Store.DB.ExecContext(ctx, "UPDATE issue_source_connections SET enabled=0,allow_write=0,updated_at=? WHERE id=?", model.Now(), id))
+	_, err = s.Store.DB.ExecContext(ctx, "UPDATE issue_source_connections SET enabled=0,allow_write=0,removed_at=?,updated_at=? WHERE id=? AND removed_at=''", model.Now(), model.Now(), id)
+	return err
 }
 func (s *Service) SaveScope(ctx context.Context, v Scope) (Scope, error) {
-	if _, err := s.Connection(ctx, v.ConnectionID); err != nil {
+	connection, err := s.Connection(ctx, v.ConnectionID)
+	if err != nil {
 		return v, err
+	}
+	if connection.removedAt != "" {
+		return v, errors.New("connection has been removed")
 	}
 	if v.ExternalID == "" || v.Kind == "" || len(v.ExternalID) > 500 {
 		return v, errors.New("scope identity and kind are required")
@@ -510,6 +530,9 @@ func (s *Service) Refresh(ctx context.Context, id string) (Issue, error) {
 			_, _ = s.Store.DB.ExecContext(ctx, "UPDATE issues SET available=0 WHERE id=?", id)
 		}
 		return cached, redactError(err, c.Token)
+	}
+	if current.ExternalID != cached.ExternalID {
+		return cached, errors.New("source returned a different issue identity")
 	}
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
 	if err != nil {

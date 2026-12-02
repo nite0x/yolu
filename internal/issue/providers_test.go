@@ -211,3 +211,31 @@ func TestGitHubPaginationKeepsCreationOrderWhileEarlierIssueChanges(t *testing.T
 		t.Fatalf("concurrent issue edit skipped %d unchanged records", 110-len(identities))
 	}
 }
+
+func TestLinearReadBackoffPreservesServerRateLimitInsteadOfHammeringAPI(t *testing.T) {
+	for _, graphql := range []bool{false, true} {
+		t.Run(strconv.FormatBool(graphql), func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if graphql {
+					w.Header().Set("X-RateLimit-Requests-Reset", strconv.FormatInt(time.Now().Add(time.Minute).UnixMilli(), 10))
+					writeTestJSON(w, map[string]any{"errors": []any{map[string]any{"extensions": map[string]any{"code": "RATELIMITED"}}}})
+				} else {
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(429)
+				}
+			}))
+			defer server.Close()
+			p := NewLinearProvider(server.Client())
+			p.BaseURL = server.URL
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			_, err := p.ValidateConnection(ctx, Connection{})
+			var limited *ProviderError
+			if !errors.As(err, &limited) || limited.Status != 429 || limited.RetryAfter < 50*time.Second || calls != 1 {
+				t.Fatalf("server backoff ignored: requests=%d, error=%v", calls, err)
+			}
+		})
+	}
+}

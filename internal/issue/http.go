@@ -88,19 +88,8 @@ func requestJSON(ctx context.Context, client *http.Client, method, url, token st
 			return resp.Header, nil
 		}
 		resp.Body.Close()
-		retry := time.Duration(0)
-		if seconds, e := strconv.Atoi(resp.Header.Get("Retry-After")); e == nil && seconds > 0 {
-			retry = time.Duration(seconds) * time.Second
-		}
-		if until, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil {
-			retry = time.Until(until)
-		}
+		retry := rateLimitDelay(resp.Header)
 		limited := resp.StatusCode == 429 || (resp.StatusCode == 403 && resp.Header.Get("X-RateLimit-Remaining") == "0")
-		if limited && retry <= 0 {
-			if reset, e := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); e == nil {
-				retry = time.Until(time.Unix(reset, 0))
-			}
-		}
 		if retry <= 0 {
 			retry = time.Duration(attempt+1) * time.Second
 		}
@@ -138,4 +127,30 @@ func nextPage(header http.Header) string {
 		}
 	}
 	return ""
+}
+
+// GitHub uses Unix seconds; Linear's request/complexity reset headers use Unix
+// milliseconds. Preserve those waits for the durable per-scope scheduler.
+func rateLimitDelay(header http.Header) time.Duration {
+	if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	if until, err := http.ParseTime(header.Get("Retry-After")); err == nil && time.Until(until) > 0 {
+		return time.Until(until)
+	}
+	var delay time.Duration
+	for _, key := range []string{"X-RateLimit-Reset", "X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"} {
+		timestamp, err := strconv.ParseInt(header.Get(key), 10, 64)
+		if err != nil {
+			continue
+		}
+		until := time.Unix(timestamp, 0)
+		if timestamp > 100000000000 {
+			until = time.UnixMilli(timestamp)
+		}
+		if wait := time.Until(until); wait > delay {
+			delay = wait
+		}
+	}
+	return delay
 }

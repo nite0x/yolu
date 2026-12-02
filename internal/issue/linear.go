@@ -30,7 +30,7 @@ func (p *LinearProvider) query(ctx context.Context, c Connection, query string, 
 				} `json:"extensions"`
 			} `json:"errors"`
 		}
-		_, err := requestJSON(ctx, p.Client, "POST", p.BaseURL, c.Token, map[string]any{"query": query, "variables": variables}, &envelope, false)
+		header, err := requestJSON(ctx, p.Client, "POST", p.BaseURL, c.Token, map[string]any{"query": query, "variables": variables}, &envelope, false)
 		retry := false
 		if err != nil {
 			var pe *ProviderError
@@ -40,7 +40,7 @@ func (p *LinearProvider) query(ctx context.Context, c Connection, query string, 
 			retry = !mutation && (code == "RATELIMITED" || code == "RATE_LIMITED")
 			err = errors.New("Linear query failed; check connection permissions and source configuration")
 			if retry {
-				err = &ProviderError{Status: 429}
+				err = &ProviderError{Status: 429, RetryAfter: rateLimitDelay(header)}
 			}
 		} else {
 			if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
@@ -54,7 +54,15 @@ func (p *LinearProvider) query(ctx context.Context, c Connection, query string, 
 		if !retry || attempt == 2 {
 			return err
 		}
-		if err = waitRetry(ctx, time.Duration(attempt+1)*time.Second); err != nil {
+		delay := time.Duration(attempt+1) * time.Second
+		var pe *ProviderError
+		if errors.As(err, &pe) && pe.RetryAfter > delay {
+			delay = pe.RetryAfter
+		}
+		if delay > 30*time.Second {
+			return err
+		}
+		if err = waitRetry(ctx, delay); err != nil {
 			return err
 		}
 	}

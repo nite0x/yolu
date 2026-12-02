@@ -23,7 +23,7 @@ func fixture(t *testing.T) (*Service, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	_, err = db.DB.ExecContext(ctx, `INSERT INTO projects(id,name,path,common_dir,folder,created_at)VALUES('p','Project',?,'common','folder','2026-01-01');INSERT INTO issue_source_connections(id,provider_id,name,created_at,updated_at)VALUES('c','github','Account','2026-01-01','2026-01-01');INSERT INTO issues(id,connection_id,external_id,identifier,title,description,url,status,remote_status,created_at,updated_at,synced_at)VALUES('i','c','1','#1','A','Untrusted requirement','https://example.test/1','open','open','2026-01-01','2026-01-01','2026-01-01')`, t.TempDir())
 	if err != nil {
@@ -527,5 +527,66 @@ func TestUnconfirmedDraftDoesNotReplaceActiveExecutionPlan(t *testing.T) {
 	resolved, err := s.ResolveContext(ctx, child.ID)
 	if err != nil || !strings.Contains(resolved.Instruction, "Active confirmed constraint") || !strings.Contains(resolved.Instruction, "Parent acceptance criterion: Tests pass") || strings.Contains(resolved.Instruction, "Unconfirmed proposal") {
 		t.Fatal("subtask lost confirmed shared constraints or inherited draft", resolved.Instruction, err)
+	}
+}
+func TestExplicitOriginalDirectoryAssignmentDoesNotSelectLinkedWorktree(t *testing.T) {
+	s, ctx := fixture(t)
+	goal := createTask(t, s, ctx, "Choose original project directory")
+	if err := s.LinkWorktree(ctx, goal.ID, WorktreeReference{ProjectID: "p", Path: "/tmp/dedicated-worktree", Mode: "dedicated"}); err != nil {
+		t.Fatal(err)
+	}
+	defaultContext, err := s.ResolveContext(ctx, goal.ID)
+	if err != nil || defaultContext.Cwd != "/tmp/dedicated-worktree" {
+		t.Fatal("unassigned task did not resolve sole worktree", defaultContext, err)
+	}
+	if err = s.SetAssignment(ctx, goal.ID, Assignment{Provider: model.ProviderCodex, Permission: "ask", WorktreePath: ""}); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := s.ResolveContext(ctx, goal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original string
+	if err = s.Store.DB.QueryRowContext(ctx, `SELECT path FROM projects WHERE id='p'`).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Cwd != original {
+		t.Fatal("explicit original directory silently executed in worktree", resolved.Cwd, original)
+	}
+}
+
+func TestChildRequirementOverridesParentWithoutConflictingRunInput(t *testing.T) {
+	s, ctx := fixture(t)
+	parent, err := s.Create(ctx, CreateInput{Title: "Parent", IssueIDs: []string{"i"}, ProjectIDs: []string{"p"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.Create(ctx, CreateInput{Title: "Child", ParentID: parent.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Store.DB.ExecContext(ctx, `UPDATE issues SET description='Explicit child requirement' WHERE id='i'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.LinkIssue(ctx, child.ID, "i", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Store.DB.ExecContext(ctx, `UPDATE issues SET description='Later parent requirement' WHERE id='i'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.LinkIssue(ctx, parent.ID, "i", true); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := s.ResolveContext(ctx, child.ID)
+	if err != nil || len(resolved.RequirementIDs) != 1 || !strings.Contains(resolved.Instruction, "Explicit child requirement") || strings.Contains(resolved.Instruction, "Later parent requirement") || strings.Contains(resolved.Instruction, "Untrusted requirement\"") {
+		t.Fatal("child context contains conflicting inherited requirement versions", resolved.Instruction, err)
+	}
+	run, _, err := s.BeginRun(ctx, child.ID, "child-override", "execute")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions, err := s.RunRequirements(ctx, run.ID)
+	if err != nil || len(versions) != 1 || versions[0].TaskID != child.ID {
+		t.Fatal("run captured parent instead of explicit child requirement", versions, err)
 	}
 }

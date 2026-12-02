@@ -39,6 +39,7 @@ type Connection struct {
 	CreatedAt           string         `json:"created_at"`
 	UpdatedAt           string         `json:"updated_at"`
 	Token               string         `json:"-"`
+	removedAt           string
 }
 type Scope struct {
 	ID           string `json:"id"`

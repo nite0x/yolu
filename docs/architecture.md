@@ -73,6 +73,9 @@ rendering arrangement.
 | `project` | Repository registration, Git actions and independent worktree lifecycle |
 | `execution` | Environment-scoped tools, filesystem access and checkout admission claims |
 | `store` | SQLite queries, durable receipts, transaction boundaries and historical recovery |
+| `issue` | External tracker contracts, credentials, cached issues, synchronization and local provider processes |
+| `task` | Goals, plans, dependencies, requirement versions and task-owned relational persistence |
+| `app.taskExecutionCoordinator` | Task preparation, existing conversation commands, run observation and explicitly approved delivery |
 
 HTTP handlers translate inputs and outcomes for the command methods. Provider
 drivers project events into the conversation state and own their connections
@@ -97,7 +100,26 @@ The store publishes the local session index, bindings or native directory
 metadata, and the creation receipt in one transaction after the provider call.
 A pending receipt survives ambiguous provider outcomes and prevents automatic
 resubmission. The same admission principle applies to ordinary turns, steering,
-asynchronous answers and cloud input. Only storage code issues SQLite queries in production.
+asynchronous answers and cloud input. SQLite access stays in persistence code:
+the existing Store and the Issue/Task modules reuse the same connection and
+migration transaction. HTTP adapters and MCP tools call application/domain
+services rather than issuing database mutations.
+
+## Issues and tasks
+
+An Issue is an external tracker's locally cached record. A Task is an independent
+execution goal, with optional Issue references and immutable requirement
+snapshots. Task Context is a relational query projection owned by its Task; it
+has no independent container, lifecycle or resource ownership. Projects,
+worktrees and conversations keep their existing lifetimes. Ordinary
+conversations do not require a task.
+
+The application coordinator resolves bounded task input and calls the existing
+conversation service. A successful runtime turn moves a task to verification;
+explicit acceptance completes it. Delivery has its own durable receipt and
+requires user confirmation, so a writeback failure does not fail completed
+execution. See [Issues and tasks](issue-tasks.md) and the
+[external provider protocol](issue-provider-protocol.md).
 
 ## Backend lifecycle
 

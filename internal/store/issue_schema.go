@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS issue_source_connections (
  id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, name TEXT NOT NULL,
  credential_ref TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
  allow_write INTEGER NOT NULL DEFAULT 0, sync_interval_seconds INTEGER NOT NULL DEFAULT 300,
- config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+ config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS issue_source_scopes (
  id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES issue_source_connections(id) ON DELETE CASCADE,
  external_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
@@ -69,6 +69,15 @@ CREATE INDEX IF NOT EXISTS idx_issue_sync_connection ON issue_sync_states(connec
 	}
 	if !syncColumns["failure_count"] {
 		if _, err = tx.Exec("ALTER TABLE issue_sync_states ADD COLUMN failure_count INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	connectionColumns, err := tableColumns(tx, "issue_source_connections")
+	if err != nil {
+		return err
+	}
+	if !connectionColumns["removed_at"] {
+		if _, err = tx.Exec("ALTER TABLE issue_source_connections ADD COLUMN removed_at TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
 	}
