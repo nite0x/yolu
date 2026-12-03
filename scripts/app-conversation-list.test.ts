@@ -226,3 +226,20 @@ test("patching conversation list preserves distinct section labels and open sess
   assert.deepEqual([...list.querySelectorAll("[data-sidebar-section]")].map(node => node.getAttribute("data-sidebar-section")), ["projects", "cloud"])
   dom.window.close()
 })
+
+test("virtual slices keep section labels attached to their original project heading", () => {
+  const sessions: Session[] = ["app", "api", "web"].map(id => ({id, name: id, cwd: `/repo/${id}`, primary_project_id: id}))
+  const rows = conversationTree(sessions, {
+    navigator: {directories: sessions.map(session => ({key: `local:${session.cwd}`, cwd: session.cwd, environment: "local", name: session.name, projectID: session.id, projectRoot: true}))},
+    limits: {}, collapsed: [], filtered: false,
+  })
+  const render = (start: number) => {
+    const dom = new JSDOM(renderToStaticMarkup(createElement(ConversationList, {sessions, rows: rows.slice(start), showDirectory: true, sidebarMode: "grouped"})))
+    const count = dom.window.document.querySelectorAll('[data-sidebar-section="projects"]').length
+    dom.window.close()
+    return count
+  }
+  assert.equal(render(0), 1)
+  assert.equal(render(1), 0, "scrolling past the first heading must not insert a new label between visible groups")
+  assert.equal(render(2), 0)
+})

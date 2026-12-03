@@ -220,13 +220,7 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
       section.rows.push(row)
     }
     const sectionList = [...sections.values()]
-    const firstProjectIndex = sidebarMode === "grouped"
-      ? sectionList.findIndex(({group, rows}) => (group.collection === "project" || group.collection === "independent") && rows.some(row => row.kind === "group"))
-      : -1
-    const firstCloudIndex = sidebarMode === "grouped"
-      ? sectionList.findIndex(({group, rows}) => group.collection === "cloud" && rows.some(row => row.kind === "group"))
-      : -1
-    return <div className="session-browser-groups session-browser-workspaces">{sectionList.map(({group, rows}, sectionIndex) => {
+    return <div className="session-browser-groups session-browser-workspaces">{sectionList.map(({group, rows}) => {
       const environmentName = sidebarMode && group.environment === "local" ? undefined : group.environmentName
       const collection = !!group.collection
       const isRecentSection = group.collection === "recent"
@@ -299,13 +293,13 @@ export function ConversationList({ sessions, rows, selected, search = "", showDi
         </div>
       })}
       </section>
-      if (sectionIndex === firstProjectIndex) {
+      if (sidebarMode === "grouped" && group.sectionLabel === "projects" && rows.some(row => row.kind === "group")) {
         return <Fragment key={group.key}>
           <div className="session-sidebar-section-label" data-sidebar-section="projects" aria-hidden="true"><span>{uiText("项目")}</span></div>
           {sectionElement}
         </Fragment>
       }
-      if (sectionIndex === firstCloudIndex) {
+      if (sidebarMode === "grouped" && group.sectionLabel === "cloud" && rows.some(row => row.kind === "group")) {
         return <Fragment key={group.key}>
           <div className="session-sidebar-section-label" data-sidebar-section="cloud" aria-hidden="true"><span>{uiText("云环境")}</span></div>
           {sectionElement}

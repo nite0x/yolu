@@ -94,7 +94,7 @@ Keep the canvas and pane gap at the application-frame layer. The shared navigato
 
 At narrow widths, keep the return control and switcher visible as the resource header wraps. For split conversation views, show the active pane and provide a keyboard-accessible return control. Preserve selection, unsent text and reading position while switching panes. Compare browser and desktop at the same viewport sizes.
 
-The conversation navigator and each message pane show a draggable scrollbar over the content edge while scrolling. It fades after scrolling stops and stays visible while hovered or dragged. Keep the content width fixed as the scrollbar appears and fades.
+The conversation navigator and each message pane show a draggable scrollbar over the content edge while scrolling. It fades after scrolling stops and stays visible while hovered or dragged. Keep the content width fixed as the scrollbar appears and fades. The conversation navigator keeps enough mounted rows to cover its viewport with a buffer above and below. Loading batches or shifting the mounted range must retain all visible rows and their screen positions, including in tall windows with compact rows.
 
 ## Color and typography
 
@@ -245,6 +245,8 @@ The new-conversation settings form saves a default agent per execution environme
 Agent instructions belong to the shared Conversation settings section. Keep the application-wide user editor and read-only enhancement catalog distinct. The user editor starts empty and disabled, saves its enabled state and text together through an explicit action, preserves unsaved edits on revision conflicts, and reports save/error states inline. Put scope and provider limits in its HelpTip. Do not prefill a default prompt. The conversation settings popover opens the shared prompt viewer without adding a permanent header icon. Show next-turn previews separately from actual process-local calls; present complete selectable text and preserve source, version, destination and call status. Full templates and actual fragments use the same domain presentation in settings and conversations. Keep the dialog keyboard accessible and scrollable at narrow pane sizes.
 
 Serialize automatic writes per setting and execution environment so rapid changes cannot persist out of order. Keep failed new-conversation preferences per environment and agent, show a local retry action, and retain those drafts across agent switches and model refreshes. Permission help describes the selected choice in its tip, retaining the warning cue on unrestricted access.
+
+Settings category navigation and section deep links scroll only the `.settings-sections` content region. Keep the settings header, category index, outer document and parent page host stationary; focusing a section heading must preserve those scroll positions.
 
 ## Accessibility and localization
 

@@ -182,6 +182,9 @@ test("source configuration navigation focuses its settings section without repla
   try {
     let scrolled = 0
     w.HTMLElement.prototype.scrollIntoView = () => {
+      assert.fail("Settings navigation must not scroll ancestor documents")
+    }
+    w.document.querySelector(".settings-sections").scrollTo = () => {
       scrolled++
     }
     w.eval(output.outputFiles[0].text)

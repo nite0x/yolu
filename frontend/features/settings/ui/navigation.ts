@@ -12,6 +12,22 @@ export function setupSettingsNavigation() {
       if (button.dataset.settingsSection === id) button.setAttribute("aria-current", "location")
       else button.removeAttribute("aria-current")
     })
+  const reveal = (id: string) => {
+    const heading = page?.querySelector<HTMLElement>(`#${id}-title`)
+    if (!heading || !scroller) return
+    // scrollIntoView also scrolls clipped ancestors and the parent iframe,
+    // moving the settings header and category rail out of the window.
+    const inset = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0
+    scroller.scrollTo({
+      top:
+        scroller.scrollTop +
+        heading.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        inset,
+    })
+    heading.focus({preventScroll: true})
+    mark(id)
+  }
   const track = () => {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
@@ -35,11 +51,8 @@ export function setupSettingsNavigation() {
   const jump = (event: Event) => {
     const button = (event.target as Element).closest<HTMLElement>("[data-settings-section]")
     if (!button || !page?.contains(button)) return
-    const heading = document.getElementById(`${button.dataset.settingsSection}-title`)
-    heading?.scrollIntoView({block: "start"})
-    heading?.focus({preventScroll: true})
     const section = button.dataset.settingsSection
-    if (section) mark(section)
+    if (section) reveal(section)
   }
   const followRoute = () => {
     cancelAnimationFrame(routeFrame)
@@ -48,11 +61,7 @@ export function setupSettingsNavigation() {
     const section = new URLSearchParams(query).get("section")
     if (!section || !/^[a-z-]+$/.test(section)) return
     routeFrame = requestAnimationFrame(() => {
-      const id = `settings-${section}`
-      const heading = page?.querySelector<HTMLElement>(`#${id}-title`)
-      heading?.scrollIntoView({block: "start"})
-      heading?.focus({preventScroll: true})
-      if (heading) mark(id)
+      reveal(`settings-${section}`)
     })
   }
   followRoute()

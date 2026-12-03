@@ -25,7 +25,14 @@ export function createConversationList({list, sessionKey, render, remember}: {
   list.ownerDocument.defaultView?.addEventListener("pagehide", event => {
     if (!event.persisted) disposeScrollbar()
   })
-  const batchSize = 20, windowSize = 60
+  const batchSize = 20
+  function windowSize(view: ListState) {
+    // Cover the viewport plus a batch on each side, even for compact rows in
+    // tall windows. A fixed sixty-row window can evict rows still on screen.
+    let rowHeight = 44
+    for (const measured of view.listHeights?.values() || []) if (measured > 0) rowHeight = Math.min(rowHeight, measured)
+    return Math.max(60, Math.ceil(list.clientHeight / rowHeight / batchSize) * batchSize + batchSize * 2)
+  }
   const rows = (view: ListState) => view.listRows || view.listItems || []
   const rowKey = (row: ConversationTreeRow | Session) => "kind" in row ? row.key : sessionKey(row)
   const elements = () => [...list.querySelectorAll<HTMLElement>("[data-conversation-list-row], [data-conversation-session]:not([data-conversation-list-row])")]
@@ -60,9 +67,10 @@ export function createConversationList({list, sessionKey, render, remember}: {
     }
     const loaded = Math.min(view.loadedCount, items.length)
     const start = Math.min(view.windowStart, Math.max(0, Math.ceil(loaded / batchSize) * batchSize - batchSize))
-    const end = Math.min(loaded, start + windowSize)
+    const end = Math.min(loaded, start + windowSize(view))
     return {loaded, start, end, before: height(view, 0, start), after: height(view, end, loaded), scrollTarget}
   }
+  let settled: {view: ListState; top: number; height: number} | undefined
   return {
     batchSize, range,
     reset(view: ListState) {
@@ -78,6 +86,9 @@ export function createConversationList({list, sessionKey, render, remember}: {
       const items = rows(view)
       const loaded = Math.min(view.loadedCount, items.length)
       const append = list.scrollTop + list.clientHeight >= list.scrollHeight - 100 && loaded < items.length
+      // Anchor corrections can themselves dispatch scroll events. Do not let
+      // those events shift the window again without new user scrolling.
+      if (!append && settled?.view === view && settled.top === list.scrollTop && settled.height === list.clientHeight) return
       if (append) view.loadedCount = Math.min(loaded + batchSize, items.length)
       const bounds = list.getBoundingClientRect()
       const mounted = elements()
@@ -88,11 +99,13 @@ export function createConversationList({list, sessionKey, render, remember}: {
       let start = view.windowStart
       if (append) {
         // Mount the new batch immediately without briefly exposing a spacer.
-        start = Math.max(0, Math.ceil((view.loadedCount - windowSize) / batchSize) * batchSize)
+        start = Math.max(0, Math.ceil((view.loadedCount - windowSize(view)) / batchSize) * batchSize)
+        if (visible.length) start = Math.min(start, Math.floor(visible[0].index / batchSize) * batchSize)
       } else if (visible.length) {
         // Keep a buffer on both sides to avoid bouncing at batch boundaries.
-        if (mountedEnd < loaded && visible[visible.length - 1].index >= mountedEnd - 5) start += batchSize
-        else if (mountedStart > 0 && visible[0].index < mountedStart + 5) start = Math.max(0, start - batchSize)
+        const first = visible[0].index, last = visible[visible.length - 1].index
+        if (mountedEnd < loaded && last >= mountedEnd - 5 && first >= mountedStart + batchSize + 5) start += batchSize
+        else if (mountedStart > 0 && first < mountedStart + 5 && last < mountedEnd - batchSize - 5) start = Math.max(0, start - batchSize)
       } else {
         // A scrollbar jump can land entirely inside a spacer.
         let first = 0, offset = 0
@@ -107,6 +120,7 @@ export function createConversationList({list, sessionKey, render, remember}: {
         render()
         remember()
       }
+      settled = {view, top: list.scrollTop, height: list.clientHeight}
     },
     focus(view: ListState | null, index: number, behavior: ScrollBehavior = "auto") {
       if (!view || !rows(view).length) return

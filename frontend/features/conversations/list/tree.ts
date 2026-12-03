@@ -19,6 +19,7 @@ export interface ConversationGroup {
   identity?: string
   iconName?: string
   collection?: CollectionKind
+  sectionLabel?: "projects" | "cloud"
   projectID?: string
   projectPath?: string
   containsSelection?: boolean
@@ -173,7 +174,13 @@ export function conversationTree(sessions: Session[], options: TreeOptions): Con
     }
   }
   const rows: ConversationTreeRow[] = []
+  const sectionLabels = new Set<string>()
   for (const { group, sessions } of groups.values()) {
+    const sectionLabel = group.collection === "project" || group.collection === "independent" ? "projects" : group.collection === "cloud" ? "cloud" : undefined
+    if (sectionLabel && !sectionLabels.has(sectionLabel)) {
+      group.sectionLabel = sectionLabel
+      sectionLabels.add(sectionLabel)
+    }
     const isRecent = group.collection === "recent"
     group.running = sessions.some(session => conversationStatusMatches(session, "running"))
     group.waiting = sessions.some(session => conversationStatusMatches(session, "waiting"))
