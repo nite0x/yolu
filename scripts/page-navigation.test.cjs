@@ -496,15 +496,19 @@ test('macOS reserves its native buttons when the sidebar narrows or collapses', 
   const h = harness(t, '#/sessions', {desktop:true});
   h.w.document.documentElement.setAttribute('data-workhub-platform', 'macos');
   const list = h.splitters.find(options => options.handle.className === 'workspace-shared-list-resize');
-  list.resize(299);
-  list.commit();
-  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '72px');
-  h.chrome.at(-1).props.toggleSidebar();
-  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '84px');
-  h.chrome.at(-1).props.toggleSidebar();
-  list.resize(300);
+  list.resize(240);
   list.commit();
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '36px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '40px');
+  h.chrome.at(-1).props.toggleSidebar();
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '84px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '0px');
+  h.chrome.at(-1).props.toggleSidebar();
+  Object.defineProperty(h.w, 'innerWidth', {value: 220, configurable: true});
+  h.w.dispatchEvent(new h.w.Event('resize'));
+  h.chrome.at(-1).props.toggleSidebar();
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '72px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '40px');
 });
 
 test('removed global assistant cannot open a panel through links, messages or its former shortcut', t => {
@@ -1280,4 +1284,30 @@ for (const desktop of [false,true]) test(`resource pages preserve conversations,
   assert.equal(saved.rightPanel.tabs[0].pinned,true);
   const restored=harness(t,'#/sessions',{desktop,savedLayout:JSON.stringify(saved)});
   assert.equal(restored.w.document.querySelectorAll('.resource-page-frame').length,2);
+});
+
+test('resizing a nested split only prepares the readers whose width changes', t => {
+  const h = harness(t);
+  open(h, conversation('first'));
+  const first = visible(h)[0];
+  h.send(first,'workhub:page-pane-command',{command:'split-down'});
+  const second = visible(h).find(frame => frame !== first);
+  h.ready(second);
+  h.send(second,'workhub:page-pane-command',{command:'split-right'});
+  const third = visible(h).find(frame => frame !== first && frame !== second);
+  h.ready(third);
+  const phases = new Map();
+  for (const frame of [first,second,third]) {
+    phases.set(frame,[]);
+    frame.contentWindow.addEventListener('workhub:reader-resize',event => phases.get(frame).push(event.detail));
+  }
+  const props = h.layouts.at(-1), outer = props.layout.root, nested = outer.children[1];
+  assert.equal(outer.direction,'vertical');
+  assert.equal(nested.direction,'horizontal');
+  props.onResizeStart(outer.id,outer.direction);
+  props.onResizeCommit('');
+  assert.deepEqual([...phases.values()],[[],[],[]]);
+  props.onResizeStart(nested.id,nested.direction);
+  props.onResizeCommit('');
+  assert.deepEqual([...phases.values()],[[],['start','end'],['start','end']]);
 });

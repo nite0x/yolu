@@ -68,6 +68,8 @@ type ChatRun struct {
 	provider               string
 	cloudInterrupt         func(context.Context, string) error
 	state                  ChatState
+	agyPrompts             *agyPromptGroup
+	acpPrior               []HistoryEntry // immutable replay preceding an active ACP turn, guarded by mu
 	session, cwd           string
 	connection             approvalConnection
 	cancel                 context.CancelFunc

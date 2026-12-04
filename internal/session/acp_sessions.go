@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rogpeppe/go-internal/diff"
+
 	"worktree-hub/internal/acp"
+	"worktree-hub/internal/agy"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/cursor"
 	"worktree-hub/internal/execution"
@@ -39,15 +42,25 @@ func acpHistoryLoadTimeout(provider string) time.Duration {
 	return defaultACPSessionLoadTimeout
 }
 
-func (a *Service) acpChatOptions(ctx context.Context, provider string) map[string]any {
+func (a *Service) acpChatOptions(ctx context.Context, provider string, basic bool) map[string]any {
 	defaults, _ := a.conversationPreferencesForProvider(ctx, provider)
-	catalog, _ := a.acpOptionsCatalog(ctx, provider, false)
+	var catalog acp.OptionCatalog
+	if provider == model.ProviderAgy && basic {
+		if a.Execution.Remote == nil && a.agyFork.Load() == 0 {
+			if c, _, err := a.openACP(ctx, provider); err == nil {
+				c.Close()
+			}
+		}
+	} else {
+		catalog, _ = a.acpOptionsCatalog(ctx, provider, false)
+	}
+
 	return map[string]any{
 		"provider":     provider,
 		"models":       catalog.Models,
 		"modes":        catalog.Modes,
 		"defaults":     defaults,
-		"capabilities": model.CapabilitiesForProvider(provider),
+		"capabilities": a.providerCapabilities(provider),
 	}
 }
 
@@ -56,7 +69,15 @@ func (a *Service) scanACPCatalog(ctx context.Context, provider string, scope ses
 	if archived || a.Execution.Remote != nil {
 		return found, nil
 	}
-	scanCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	if provider == model.ProviderAgy {
+		return a.listAgy(ctx, scope, false, true)
+	}
+	return a.discoverACP(ctx, provider, scope, 12*time.Second)
+}
+
+func (a *Service) discoverACP(ctx context.Context, provider string, scope sessionScope, budget time.Duration) (map[string]model.Session, error) {
+	found := map[string]model.Session{}
+	scanCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	c, _, err := a.openACP(scanCtx, provider)
 	if err != nil {
@@ -70,7 +91,7 @@ func (a *Service) scanACPCatalog(ctx context.Context, provider string, scope ses
 		cwd = scope.paths[0]
 	}
 	err = acp.WalkSessions(scanCtx, c, cwd, func(item acp.SessionSummary) error {
-		if item.SessionID == "" || !scope.includes(item.SessionID, item.Cwd) || provider == model.ProviderCursor && cursor.IsOptionsDirectory(item.Cwd) {
+		if item.SessionID == "" || !scope.includes(item.SessionID, item.Cwd) || (provider == model.ProviderCursor && cursor.IsOptionsDirectory(item.Cwd) || provider == model.ProviderAgy && agy.IsOptionsDirectory(item.Cwd)) {
 			return nil
 		}
 		updated := acp.ParseTimestamp(item.UpdatedAt)
@@ -102,6 +123,10 @@ func (a *Service) scanACPCatalog(ctx context.Context, provider string, scope ses
 }
 
 func (a *Service) readACPSessionHistory(ctx context.Context, record model.Session, fullText ...bool) (SessionHistory, error) {
+	return a.readACPHistory(ctx, record, len(fullText) > 0 && fullText[0], false)
+}
+
+func (a *Service) readACPHistory(ctx context.Context, record model.Session, isFullText, cached bool) (SessionHistory, error) {
 	history := SessionHistory{
 		Session: codex.Session{
 			Provider:  record.Provider,
@@ -116,9 +141,50 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 	if a.Execution.Remote != nil {
 		return history, fmt.Errorf("暂不支持在远端 WSL 环境读取 %s 对话历史", model.ProviderName(record.Provider))
 	}
-	isFullText := len(fullText) > 0 && fullText[0]
 	loadCtx, cancel := context.WithTimeout(ctx, acpHistoryLoadTimeout(record.Provider))
 	defer cancel()
+	// Search needs unbounded native text. Interactive readers can reuse the
+	// replay already owned by an active turn without launching a second agent.
+	if !isFullText {
+		if run := a.ChatFor(record.ID); run != nil {
+			state, entries, ok, err := run.activeACPHistory(loadCtx)
+			if err != nil {
+				return history, err
+			}
+			if ok {
+				history.Entries = entries
+				if state.Context != nil {
+					history.Session.Model = state.Context.Model
+					history.Session.Effort = state.Context.Effort
+				}
+				for _, entry := range entries {
+					if entry.Kind == "user" {
+						history.HasUserMessage = true
+						break
+					}
+				}
+				return history, nil
+			}
+		}
+	}
+	if cached && !record.Archived && !isFullText {
+		if entries, cat, ok := a.acpIdle.snapshot(record.ID, record.Provider, record.Cwd); ok {
+			history.Entries = entries
+			history.Session.Model, history.Session.Effort = cat.CurrentModel, cat.CurrentEffort
+			for _, e := range entries {
+				if e.Kind == "user" {
+					history.HasUserMessage = true
+					break
+				}
+			}
+			return history, nil
+		}
+	}
+	var ticket *byte
+	if !isFullText && !record.Archived {
+		ticket = a.acpIdle.beginRead(record.ID)
+		defer a.acpIdle.endRead(record.ID, ticket)
+	}
 	var flags []string
 	if !isFullText {
 		defaults, _ := a.conversationPreferencesForProvider(loadCtx, record.Provider)
@@ -152,30 +218,45 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 		return history, err
 	}
 	cat := a.acpCatalogFromSetup(record.Provider, setup)
-	if !isFullText && stopLoadCancel() && !a.ChatBusy(record.ID) && acp.ClientAlive(c) {
-		parked = true
-		a.acpIdle.park(&idleACPSession{
-			provider:  model.NormalizeProvider(record.Provider),
-			sessionID: record.ID,
-			cwd:       record.Cwd,
-			flagsKey:  acpFlagsKey(flags),
-			client:    acp.InspectPrompts(c, &a.PromptInspector, record.ID),
-			cancel:    connCancel,
-			catalog:   cat,
-			turnSeq:   reducer.turnSeq,
-		})
+	history.Entries = reducer.entries()
+	completeACPReplay(history.Entries)
+	if ticket != nil && stopLoadCancel() && !a.ChatBusy(record.ID) && acp.ClientAlive(c) {
+		// The handler may have resolved the record before a concurrent archive.
+		latest, err := a.Execution.Store.Session(record.ID)
+		if err == nil && !latest.Archived {
+			parked = true
+			a.acpIdle.parkRead(&idleACPSession{
+				provider:  model.NormalizeProvider(record.Provider),
+				sessionID: record.ID,
+				cwd:       record.Cwd,
+				flagsKey:  acpFlagsKey(flags),
+				client:    acp.InspectPrompts(c, &a.PromptInspector, record.ID),
+				cancel:    connCancel,
+				catalog:   cat,
+				turnSeq:   reducer.turnSeq,
+				history:   append([]HistoryEntry{}, history.Entries...),
+			}, ticket)
+		}
 	}
 	history.Session.Model = cat.CurrentModel
 	history.Session.Effort = cat.CurrentEffort
 	if reducer.title != "" && record.TitleSource != "manual" {
 		history.Session.Name = reducer.title
 	}
-	history.Entries = reducer.entries()
-	for i := range history.Entries {
-		entry := &history.Entries[i]
+	for _, entry := range history.Entries {
 		if entry.Kind == "user" {
 			history.HasUserMessage = true
+			break
 		}
+	}
+	return history, nil
+}
+
+// Normalize stale in-progress statuses only for saved entries. The current
+// turn retains its actual status in live and parallel history readers.
+func completeACPReplay(entries []HistoryEntry) {
+	for i := range entries {
+		entry := &entries[i]
 		if entry.Status == "inProgress" {
 			entry.Status = "interrupted"
 			if entry.Kind == "assistant" {
@@ -183,7 +264,36 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 			}
 		}
 	}
-	return history, nil
+}
+
+// Wait only for the running connection's initial replay, never for its prompt.
+// Partial startup data must not be advertised as a complete saved history.
+func (run *ChatRun) activeACPHistory(ctx context.Context) (ChatState, []HistoryEntry, bool, error) {
+	for {
+		run.mu.Lock()
+		if !run.state.Busy || !model.IsACPProvider(run.provider) {
+			run.mu.Unlock()
+			return ChatState{}, nil, false, nil
+		}
+		if run.state.TurnID != "" {
+			state := run.state
+			entries := make([]HistoryEntry, 0, len(run.acpPrior)+len(state.Entries))
+			entries = append(entries, run.acpPrior...)
+			entries = append(entries, state.Entries...)
+			run.mu.Unlock()
+			return state, entries, true, nil
+		}
+		if run.changed == nil {
+			run.changed = make(chan struct{})
+		}
+		changed := run.changed
+		run.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ChatState{}, nil, false, ctx.Err()
+		case <-changed:
+		}
+	}
 }
 
 type acpTurnInit struct {
@@ -232,6 +342,7 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 	flagsKey := acpFlagsKey(flags)
 	var cat acp.OptionCatalog
 	baseTurnSeq := 0
+	prior := []HistoryEntry{}
 	if initial != nil {
 		cat = a.acpCatalogFromSetup(run.provider, initial.setup)
 	}
@@ -241,6 +352,7 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			connCancel = warm.cancel
 			cat = warm.catalog
 			baseTurnSeq = warm.turnSeq
+			prior = warm.history
 			loaded = true
 			run.mu.Lock()
 			run.connection = c
@@ -288,6 +400,8 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			}
 			cat = a.acpCatalogFromSetup(run.provider, setup)
 			baseTurnSeq = replay.turnSeq
+			prior = replay.entries()
+			completeACPReplay(prior)
 			loaded = true
 		}
 	}
@@ -307,6 +421,7 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			stopping = true
 			return
 		}
+		run.acpPrior = prior
 		s.Context = &chatCtx
 		s.TurnID = reducer.currentTurn()
 		s.Status = "running"
@@ -317,6 +432,7 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 		run.fail("页面对话已停止，请刷新历史检查进展")
 		return
 	}
+	var group *agyPromptGroup
 	handleMessage := func(msg acp.Message) {
 		if msg.Method == "session/request_permission" && len(msg.ID) > 0 {
 			approval, err := makeACPPermissionApproval(msg)
@@ -344,17 +460,21 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			return
 		}
 		if update, ok := acp.DecodeSessionUpdate(msg, run.session); ok {
-			changedTitle := reducer.apply(update)
+			var changedTitle string
+			run.change(func(s *ChatState) {
+				if group != nil {
+					group.observe(update)
+				}
+				changedTitle = reducer.apply(update)
+				s.Retrying = ""
+				s.Entries = reducer.entries()
+			})
 			if changedTitle != "" {
 				if updated, err := a.Execution.Store.ObserveSessionTitle(run.session, changedTitle); err == nil && updated {
 					run.change(func(s *ChatState) { s.SessionName = changedTitle })
 				}
 			}
-			entries := reducer.entries()
-			run.change(func(s *ChatState) {
-				s.Retrying = ""
-				s.Entries = entries
-			})
+
 		}
 	}
 
@@ -362,8 +482,17 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 		run.fail("无法保存发送回执，请刷新后重试")
 		return
 	}
-	result, promptErr := acp.PromptSession(ctx, c, run.session, acpPromptBlocks(prompt.text, prompt.images), handleMessage)
+	promptClient := c
+	if run.provider == model.ProviderAgy {
+		group = &agyPromptGroup{Client: c, ctx: ctx, run: run, reducer: reducer}
+		promptClient = group
+	}
+	result, promptErr := acp.PromptSession(ctx, promptClient, run.session, acpPromptBlocks(prompt.text, prompt.images), handleMessage)
 
+	if group != nil {
+		group.closeWindow()
+		group.pending.Wait()
+	}
 	now := time.Now().Unix()
 	var receiptErr error
 	if promptErr == nil && prompt.receipt != "" {
@@ -371,20 +500,26 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 	} else {
 		_ = a.Execution.Store.TouchSession(ctx, run.session, now)
 	}
-	if c != nil && loaded && promptErr == nil && !run.stopRequested && ctx.Err() == nil && result.StopReason != "cancelled" && acp.ClientAlive(c) {
-		parked = true
-		a.acpIdle.park(&idleACPSession{
-			provider:  run.provider,
-			sessionID: run.session,
-			cwd:       plan.Cwd,
-			flagsKey:  flagsKey,
-			client:    c,
-			cancel:    connCancel,
-			catalog:   cat,
-			turnSeq:   reducer.turnSeq,
-		})
+	var warm *idleACPSession
+	if c != nil && loaded && (group == nil || !group.uncertain) && promptErr == nil && ctx.Err() == nil && result.StopReason != "cancelled" && acp.ClientAlive(c) {
+		turn := reducer.entries()
+		for i := range turn {
+			if turn[i].Status == "inProgress" {
+				turn[i].Status = "completed"
+			}
+		}
+		warm = &idleACPSession{
+			history: append(prior, turn...), provider: run.provider, sessionID: run.session,
+			cwd: plan.Cwd, flagsKey: flagsKey, client: c, cancel: connCancel,
+			catalog: cat, turnSeq: reducer.turnSeq,
+		}
 	}
+	var retired []*idleACPSession
 	run.change(func(s *ChatState) {
+		if warm != nil && !run.stopRequested && ctx.Err() == nil {
+			parked = true
+			retired = a.acpIdle.install(warm, nil)
+		}
 		if receiptErr != nil {
 			s.Notice = "消息已被接收，本机回执保存失败，请刷新核对历史。"
 		}
@@ -412,6 +547,9 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 			s.Error = ""
 		}
 	})
+	for _, old := range retired {
+		closeIdleACPSession(old)
+	}
 }
 
 func (run *ChatRun) interruptACP() error {
@@ -969,23 +1107,13 @@ func decodeACPToolContent(raw json.RawMessage) ([]acpDiffItem, []string) {
 }
 
 func formatACPDiff(oldText, newText string) string {
-	var sb strings.Builder
-	sb.WriteString("@@ -1 +1 @@\n")
-	if oldText != "" {
-		for _, line := range strings.Split(oldText, "\n") {
-			sb.WriteByte('-')
-			sb.WriteString(line)
-			sb.WriteByte('\n')
-		}
+	// The provider sends before/after snapshots. Keep only unified hunks:
+	// the caller already records the path separately from the patch.
+	patch := string(diff.Diff("before", []byte(oldText), "after", []byte(newText)))
+	if start := strings.Index(patch, "\n@@ "); start >= 0 {
+		return patch[start+1:]
 	}
-	if newText != "" {
-		for _, line := range strings.Split(newText, "\n") {
-			sb.WriteByte('+')
-			sb.WriteString(line)
-			sb.WriteByte('\n')
-		}
-	}
-	return sb.String()
+	return ""
 }
 
 func extractACPCommand(raw json.RawMessage) string {

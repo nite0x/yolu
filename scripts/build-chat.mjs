@@ -3,7 +3,6 @@ import {mkdir, readFile, writeFile, readdir, rm} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {build as buildCSS} from "vite";
-import tailwindcss from "@tailwindcss/vite";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 await mkdir(path.join(root, "web/chat"), {recursive: true});
 await rm(path.join(root, "web/chat/highlight"), {recursive: true, force: true});
@@ -18,10 +17,9 @@ const results = await Promise.all([
   build({...bundle, entryPoints: {mermaid: "frontend/features/conversations/components/assistant-ui/elements/mermaid-renderer.ts"}, outdir: "web/chat", splitting: true, chunkNames: "diagrams/[name]-[hash]"}),
   build({...bundle, entryPoints: ["frontend/features/conversations/components/assistant-ui/elements/code-highlight.ts"], outdir: "web/chat/highlight", splitting: true}),
 ]);
-// Official registry components ship Tailwind classes. Compile their stylesheet
-// independently so chat:build doesn't depend on a preceding application UI build.
+// index.html loads the shared utilities from ui.css before this feature stylesheet.
 await buildCSS({
-  root, configFile: false, plugins: [tailwindcss()],
+  root, configFile: false,
   build: {outDir: "web/chat", emptyOutDir: false, rollupOptions: {
     input: "frontend/features/conversations/ui/chat.css", output: {assetFileNames: "assistant.css"},
   }},

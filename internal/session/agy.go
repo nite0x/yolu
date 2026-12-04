@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"worktree-hub/internal/acp"
 	"worktree-hub/internal/agy"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/httpx"
@@ -28,6 +29,13 @@ func (a *Service) AgyDiagnosticsHandler(w http.ResponseWriter, r *http.Request) 
 	httpx.WriteJSON(w, 200, a.diagnoseAgy(ctx))
 }
 
+type agyOptionsJob struct {
+	done    chan struct{}
+	catalog agy.OptionCatalog
+	err     error
+	until   time.Time
+}
+
 func (a *Service) acpOptionsCatalog(ctx context.Context, provider string, refresh bool) (agy.OptionCatalog, error) {
 	if provider == model.ProviderCursor {
 		return a.cursorOptionsCatalog(ctx, refresh)
@@ -38,23 +46,54 @@ func (a *Service) acpOptionsCatalog(ctx context.Context, provider string, refres
 	}
 	a.agyCatalogMu.Lock()
 	cached := a.agyCatalog
-	a.agyCatalogMu.Unlock()
+	if job := a.agyOptionsJob; job != nil {
+		select {
+		case <-job.done:
+			if !refresh && time.Now().Before(job.until) {
+				a.agyCatalogMu.Unlock()
+				return job.catalog, job.err
+			}
+		default:
+			a.agyCatalogMu.Unlock()
+			select {
+			case <-ctx.Done():
+				return fallback, ctx.Err()
+			case <-job.done:
+				return job.catalog, job.err
+			}
+		}
+	}
 	if cached != nil && !refresh {
+		a.agyCatalogMu.Unlock()
 		return *cached, nil
 	}
-	catalog, err := agy.DiscoverCatalog(ctx, a.openAgy)
-	if err == nil && len(catalog.Models) > 0 {
-		a.agyCatalogMu.Lock()
+	job := &agyOptionsJob{done: make(chan struct{})}
+	a.agyOptionsJob = job
+	a.agyCatalogMu.Unlock()
+	catalog, err := agy.DiscoverCatalog(ctx, func(ctx context.Context, flags ...string) (acp.Client, acp.InitializeResult, error) {
+		return a.openACP(ctx, model.ProviderAgy, flags...)
+	})
+	complete := err == nil && len(catalog.Models) > 0
+	if !complete {
+		if cached != nil {
+			catalog = *cached
+		} else {
+			if models := agy.ListCLIModels(ctx); len(models) > 0 {
+				fallback.Models = models
+				err = nil
+			}
+			catalog = fallback
+		}
+	}
+	a.agyCatalogMu.Lock()
+	if complete {
 		a.agyCatalog = &catalog
-		a.agyCatalogMu.Unlock()
-		return catalog, nil
 	}
-	if cached != nil {
-		return *cached, err
+	job.catalog, job.err = catalog, err
+	if ctx.Err() == nil {
+		job.until = time.Now().Add(30 * time.Second)
 	}
-	if models := agy.ListCLIModels(ctx); len(models) > 0 {
-		fallback.Models = models
-		return fallback, nil
-	}
-	return fallback, err
+	close(job.done)
+	a.agyCatalogMu.Unlock()
+	return catalog, err
 }

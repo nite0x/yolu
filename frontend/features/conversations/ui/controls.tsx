@@ -26,9 +26,9 @@ const overlayClass = "shadcn-scope chat-control-overlay rounded-xl border border
 function ChatStatusView({controller}: {controller: ChatController}) {
   const s = useChatState(controller, s => ({session:s.session ? {archived:s.session.archived} : null,submitting:s.submitting,chat:{blocked:s.chat.blocked,busy:s.chat.busy,external:s.chat.external,status:s.chat.status},terminal:{connected:s.terminal?.connected,waiting:s.terminal?.waiting}}));
   const status = s.chat.blocked ? "conflict" : s.submitting ? "sending" : s.chat.status;
-  const labels: Record<string, string> = {sending: uiText("发送中"), unknown: uiText("原生状态待核实"), handoff: uiText("等待终端交接"), idle: uiText("可继续对话"), starting: uiText("正在连接"), running: uiText("运行中"), waiting: uiText("待确认"), stopping: uiText("正在停止"), completed: uiText("本轮已完成"), interrupted: uiText("已停止"), failed: uiText("本轮未完成"), conflict: uiText("暂不可发送")};
+  const labels: Record<string, string> = {unknown: uiText("原生状态待核实"), handoff: uiText("等待终端交接"), idle: uiText("可继续对话"), starting: uiText("正在连接"), running: uiText("运行中"), waiting: uiText("待确认"), stopping: uiText("正在停止"), completed: uiText("本轮已完成"), interrupted: uiText("已停止"), failed: uiText("本轮未完成"), conflict: uiText("暂不可发送")};
   const readOnly = controller.options.readOnly;
-  if (!readOnly && !s.session?.archived && status === "running" && s.chat.busy) return null;
+  if (!readOnly && !s.session?.archived && (status === "sending" || (status === "running" && s.chat.busy))) return null;
   const text = s.session?.archived ? uiText("已归档") : readOnly ? (s.terminal?.waiting ? uiText("终端待确认") : s.terminal?.connected ? uiText("终端实时同步") : uiText("历史同步中")) : s.chat.external && s.chat.busy ? status === "waiting" ? uiText("Codex 待确认") : uiText("Codex 中运行") : labels[status] || uiText("可继续对话");
   const busy = !readOnly && (s.chat.busy || s.submitting);
   return <ConversationStatusBadge data-state={status} data-header-secondary={!readOnly && !s.session?.archived && !busy && !s.chat.blocked && ["idle", "completed", "interrupted", "unknown"].includes(status)} data-compact-idle={!readOnly && !s.session?.archived && status === "idle"}>
@@ -139,7 +139,7 @@ function ChatControlsView({controller, portal, managedDirectories}: ControlsProp
     !readOnly && `${uiText("权限")} · ${permissionLabel}`,
     !readOnly && `${uiText("响应速度")} · ${speedLabel}`,
   ].filter(Boolean).join(" / ");
-  return <Popover.Root onOpenChange={open => {if (open) void controller.loadOptions();}}>
+  return <Popover.Root onOpenChange={open => {if (open) void controller.loadDetailedOptions();}}>
     <Popover.Trigger asChild><Button type="button" variant="ghost" size="sm" className="chat-context-trigger chat-settings-trigger" aria-label={uiText("上下文与设置")}
       aria-description={summary} title={summary}>
       <AgentIcon agent={assistant ? "yolu-assistant" : s.provider} size={13} decorative />
@@ -238,7 +238,7 @@ export function ChatSessionMenu({controller, portal, onSearch}: ControlsProps & 
     <Popover.Portal container={portal.current}><Popover.Content className={`${overlayClass} chat-manage-popover space-y-3`} align="end" sideOffset={8} collisionPadding={12} aria-labelledby={title} onCloseAutoFocus={event => {event.preventDefault(); trigger.current?.focus();}}>
       <h3 id={title} className="text-sm font-semibold">{editor === "rename" ? uiText("重命名对话") : uiText("从历史分叉")}</h3>
       <form className="space-y-3" onSubmit={e => {e.preventDefault(); void submit();}}>
-        {editor === "rename" ? <Input aria-label={uiText("对话名称")} value={name} maxLength={160} required disabled={s.managing} onChange={e => setName(e.target.value)} /> : <><label htmlFor={`${title}-turn`} className="grid gap-1.5 text-xs">{uiText("复制至哪一轮")}<NativeSelect id={`${title}-turn`} aria-label={uiText("分叉至哪一轮")} value={turn} disabled={s.managing} onChange={e => setTurn(e.target.value)}><NativeSelectOption value="">{uiText("全部已完成轮次")}</NativeSelectOption>{turns.map((id, i) => <NativeSelectOption key={id} value={id}>{uiText("截至第")}{" "}{i + 1}{" "}{uiText("轮（已加载历史）")}</NativeSelectOption>)}</NativeSelect></label><p className="text-xs text-muted-foreground">{uiText("复制对话历史，共用当前工作目录。")}</p></>}
+        {editor === "rename" ? <Input aria-label={uiText("对话名称")} value={name} maxLength={160} required disabled={s.managing} onChange={e => setName(e.target.value)} /> : <><label htmlFor={`${title}-turn`} className="grid gap-1.5 text-xs">{uiText("复制至哪一轮")}<NativeSelect id={`${title}-turn`} aria-label={uiText("分叉至哪一轮")} value={turn} disabled={s.managing} onChange={e => setTurn(e.target.value)}><NativeSelectOption value="">{uiText("全部已完成轮次")}</NativeSelectOption>{s.provider === "codex" && turns.map((id, i) => <NativeSelectOption key={id} value={id}>{uiText("截至第")}{" "}{i + 1}{" "}{uiText("轮（已加载历史）")}</NativeSelectOption>)}</NativeSelect></label><p className="text-xs text-muted-foreground">{uiText("复制对话历史，共用当前工作目录。")}</p></>}
         {s.error && <p role="alert" className="text-xs text-destructive">{s.error}</p>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" size="sm" disabled={s.managing} onClick={() => setEditor(null)}>{uiText("取消")}</Button><Button type="submit" size="sm" disabled={s.managing || editor === "rename" && !name.trim()}>{s.managing ? uiText("处理中…") : editor === "rename" ? uiText("保存名称") : uiText("创建分叉对话")}</Button></div>
       </form>

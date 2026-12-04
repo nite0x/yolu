@@ -368,6 +368,7 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves draf
   try {
     await expect(draft.getByText(message, {exact:true})).toBeVisible();
     await expect(draft.getByText('正在发送…', {exact:true})).toBeVisible();
+    await expect(header.getByText('发送中', {exact:true})).toHaveCount(0);
     await expect(setup).toBeHidden();
     await expect(header.getByRole('button', {name:'选择工作目录'})).toHaveCount(0);
     await screenshot('first-send');

@@ -257,7 +257,7 @@ export function ChatPanel({controller}: {controller: ChatController}) {
     isLoading: state.loading && messages.length === 0,
     hasEarlier: !!state.cursor,
     onLoadEarlier: () => controller.history(true),
-    isSendDisabled: !cloud && directories.preparing || !!state.chat.external && (state.chat.busy || state.chat.status === "unknown") || !controller.canSend() || !!state.chat.blocked || state.submitting || !!state.session?.archived || (state.chat.busy && (!state.capabilities.steer || !state.chat.turn_id || !["running","waiting"].includes(state.chat.status))),
+    isSendDisabled: !cloud && directories.preparing || !!state.chat.external && (state.chat.busy || state.chat.status === "unknown") || !controller.canSend() || !!state.chat.blocked || state.submitting || !!state.session?.archived || (state.chat.busy && (state.provider === "agy" && state.chat.status !== "running" || !state.capabilities.steer || !state.chat.turn_id || !["running","waiting"].includes(state.chat.status))),
     onNew: async message => {
       reading.latest();
       const text = message.content.filter(p => p.type === "text").map(p => p.text).join("\n");
@@ -306,8 +306,8 @@ export function ChatPanel({controller}: {controller: ChatController}) {
   const occupied = !readOnly && !!state.session && (state.chat.status === "conflict" || /占用|终端|客户端|写入锁|active writer|another app/i.test(state.chat.blocked || ""));
   const status = occupied ? undefined : state.chat.blocked;
   const notice = !occupied && state.chat.notice && (readOnly || (!state.chat.busy && !state.submitting && !state.stopping)) ? state.chat.notice : undefined;
-  const feedback = (occupied || state.draftNotice || status || notice || state.chat.retrying || state.chat.can_handoff || state.error || state.chat.error) &&
-    <ConversationFeedback messages={[status, state.draftNotice, state.chat.retrying]} error={state.error || (!occupied ? state.chat.error : undefined)}>
+  const feedback = (occupied || state.nativeResumeNotice || state.draftNotice || status || notice || state.chat.retrying || state.chat.can_handoff || state.error || state.chat.error) &&
+    <ConversationFeedback messages={[status, state.nativeResumeNotice, state.draftNotice, state.chat.retrying]} error={state.error || (!occupied ? state.chat.error : undefined)}>
       {occupied && <OccupiedConversation controller={controller} send={() => runtime.thread.composer.send()} />}
       {notice && <ConversationNotice message={notice} portal={panel} />}
       {state.capabilities.handoff && state.chat.can_handoff && !state.chat.busy && <Button type="button" size="sm" variant="outline" disabled={state.submitting} onClick={() => void controller.handoff()}>{uiText("在这里继续（等终端本轮结束）")}</Button>}
@@ -362,7 +362,7 @@ export function ChatPanel({controller}: {controller: ChatController}) {
       onChange={event => {
         if (event.target instanceof HTMLTextAreaElement && event.target.closest(".aui-composer-root")) controller.setDraft(event.target.value);
       }}
-      beforeThread={<><ConversationTaskReference controller={controller} />{state.historyError && <HistoryFeedback error={state.historyError} code={state.historyErrorCode} provider={state.provider} loading={state.loading} hasMessages={messages.length > 0} onRetry={() => void controller.history(!!state.historyErrorOlder)} />}</>}
+      beforeThread={<><ConversationTaskReference controller={controller} />{state.historyError && <HistoryFeedback error={state.historyError} code={state.historyErrorCode} running={state.chat.busy} provider={state.provider} loading={state.loading} hasMessages={messages.length > 0} onRetry={() => void controller.history(!!state.historyErrorOlder)} />}</>}
       thread={{
         dockComposer: !readOnly,
         emptyState: state.historyError ? <HistoryUnavailable /> : !readOnly && !state.session && <ConversationCreationSetup controller={controller} cloud={cloud} disabled={state.submitting}>{!cloud && !assistantDraft && directories.creation}{state.cloudEnvironment !== undefined && <CloudEnvironmentField controller={controller} selected={state.cloudEnvironment} disabled={state.submitting} />}</ConversationCreationSetup>,

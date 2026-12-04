@@ -68,9 +68,9 @@ for (const platform of ['browser', 'macos']) test(`${platform} settings links sc
       await page.screenshot({path:path.join(directory,`settings-${platform}-${viewport.width}.png`)});
     }
   }
-  await page.locator('.window-destinations [data-view="sessions"]').click();
+  await page.locator('.window-sidebar-footer [data-view="settings"]').click();
   await expect(editor).toHaveValue('Retain my conversation while configuring issue sources');
   assert(await retained.evaluate(node => node.isConnected && !node.hidden));
-  await page.locator('.window-destinations [data-view="settings"]').click();
+  await page.locator('.window-sidebar-footer [data-view="settings"]').click();
   await expect(settings.getByRole('heading',{name:'设置',exact:true})).toBeInViewport();
 });

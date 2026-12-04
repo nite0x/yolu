@@ -3,6 +3,8 @@ import {setupSplitResize} from "@/shared/lib/split-resize"
 // The list owns its preference; pointer capture, keyboard controls and listener
 // lifetime belong to the same splitter used by files and the application shell.
 export function setupConversationResize(conversationHost: HTMLElement, window: Window) {
+  // The shared host supplies this separator for both navigation and reader frames.
+  if (conversationHost.ownerDocument.documentElement.matches("[data-workspace-navigation], [data-workspace-conversation]")) return () => {}
   const handle = conversationHost.querySelector<HTMLElement>('#sessionBrowserResize')
   const list = conversationHost.querySelector<HTMLElement>('#sessionBrowserListPane')
   const body = conversationHost.querySelector<HTMLElement>('.session-browser-body')

@@ -50,7 +50,7 @@ body[data-scroll-locked] { overflow:hidden !important; overscroll-behavior:conta
 .ui-resizable-separator:hover::after,.ui-resizable-separator:focus-visible::after,.ui-resizable-separator[data-separator="active"]::after { inset:0 2px; background:var(--primary,var(--yolu-primary,#5964cf)); }
 .session-browser[data-pane="list"] .ui-narrow-detail,.session-browser[data-pane="detail"] .ui-narrow-list { display:none; }
 /* Compact navigation stays available without consuming the work area's width. */
-body { --sidebar-default-width:244px; --sidebar-layout-width:clamp(212px,var(--sidebar-width,var(--sidebar-default-width)),min(420px,calc(100vw - 480px))); }
+html:not([data-workspace-page]) body { --sidebar-default-width:244px; --sidebar-layout-width:clamp(212px,var(--sidebar-width,var(--sidebar-default-width)),min(420px,calc(100vw - 480px))); }
 .sidebar-resize { display:none; }
 @media(min-width:761px) {
   .sidebar { width:var(--sidebar-layout-width); }
@@ -59,7 +59,7 @@ body { --sidebar-default-width:244px; --sidebar-layout-width:clamp(212px,var(--s
   .sidebar-resize::after { content:""; position:absolute; top:0; bottom:0; left:3px; width:2px; background:transparent; }
   .sidebar-resize:hover::after,.sidebar-resize:focus-visible::after,body[data-split-resizing="x"] > .sidebar-resize::after { background:var(--accent,var(--yolu-primary,#5964cf)); }
 }
-@media(min-width:761px) and (max-width:1100px) { body { --sidebar-default-width:212px; } }
+@media(min-width:761px) and (max-width:1100px) { html:not([data-workspace-page]) body { --sidebar-default-width:212px; } }
 body.sidebar-collapsed .sidebar-resize { display:none; }
 body.sidebar-collapsed .sidebar { width:72px; padding-inline:10px; }
 body.sidebar-collapsed .shell { margin-left:72px; }

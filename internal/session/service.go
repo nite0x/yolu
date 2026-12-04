@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"worktree-hub/internal/acp"
@@ -39,8 +40,12 @@ type Service struct {
 	cursorCatalog     *acp.OptionCatalog
 	openAgy           func(context.Context, ...string) (acp.Client, acp.InitializeResult, error)
 	diagnoseAgy       func(context.Context) agy.Diagnostics
+	agyFork           atomic.Int32 // 0 unknown, 1 unavailable, 2 supported
+	agyList           *agyListJob
+	agyListClosed     bool
 	agyCatalogMu      sync.Mutex
 	agyCatalog        *agy.OptionCatalog
+	agyOptionsJob     *agyOptionsJob
 	watchHistory      func(context.Context, string, func(HistoryPush) error) error
 	terminalConflict  func(string, string) error
 	openExternal      func(string) error
@@ -108,6 +113,7 @@ func (s *Service) releaseUnconnectedBridge(plan model.LaunchPlan) {
 }
 
 func (s *Service) Close() {
+	s.closeAgyList()
 	s.closeSearchIndex()
 	s.codexInstaller.Close()
 	s.CloseChats()

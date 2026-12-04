@@ -41,7 +41,7 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} sideba
   await expect(nav.locator('.brand')).toBeHidden();
   await page.locator('.workspace-shared-list-resize').press('Home');
   await expect(page.locator('.workhub-window-drag')).toHaveCSS('width', '240px');
-  await expect(page.locator('.workhub-window-drag')).toHaveCSS('height', platform === 'macos' ? '72px' : '36px');
+  await expect(page.locator('.workhub-window-drag')).toHaveCSS('height', '36px');
   await checkGeometry();
   await toggle.click();
   await expect(page.locator('.workspace-shared-navigation')).toBeHidden();
@@ -57,8 +57,8 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} sideba
   const reloadedEditor = afterReload.contentFrame().locator('textarea.aui-composer-input');
   await expect(reloadedEditor).toHaveValue('Preserve the sidebar layout draft');
   const stable = await afterReload.elementHandle();
-  await page.locator('.window-destinations [data-view="settings"]').click();
-  await page.locator('.window-destinations [data-view="sessions"]').click();
+  await page.locator('.window-sidebar-footer [data-view="settings"]').click();
+  await page.locator('.window-sidebar-footer [data-view="settings"]').click();
   assert(await stable.evaluate(node => node.isConnected && !node.hidden));
   await expect(reloadedEditor).toHaveValue('Preserve the sidebar layout draft');
   await page.keyboard.press('Control+k');

@@ -186,7 +186,6 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
     }
     await page.screenshot({path:path.resolve(`bin/window-drag-${platform}-${width}.png`)});
     await page.getByRole('button', {name:'收起右侧面板',exact:true}).click();
-    await page.locator('.window-destinations [data-view="sessions"]').click();
   }
   if (platform !== 'browser') {
     await page.keyboard.press(platform === 'macos' ? 'Meta+Alt+h' : 'Control+Alt+h');

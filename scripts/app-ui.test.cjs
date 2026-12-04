@@ -3194,6 +3194,18 @@ function scrollableConversations(h) {
  };
 }
 
+test('a fully mounted navigator skips scroll geometry when the sidebar width changes', async t => {
+ const h=await harness(t,false);
+ await h.navigate('/sessions');await settle();
+ const list=h.$('#sessionBrowserList');
+ assert.equal(list.dataset.windowStart,'0');
+ assert.ok(Number(list.dataset.windowEnd)>0);
+ let reads=0;
+ Object.defineProperty(list,'clientHeight',{configurable:true,get(){reads++;return 300;}});
+ h.window.syncConversationListScroll();
+ assert.equal(reads,0);
+});
+
 test('conversation lists automatically append twenty rows at the bottom and keep a bounded window', async t => {
  const h=await harness(t,false,{storage:expandedConversationStorage()});
  for(let i=1;i<738;i++) h.sessions.push({...h.sessions[0],id:`batch-${i}`,name:`对话 ${i}`,chat_status:i===737?'waiting':''});

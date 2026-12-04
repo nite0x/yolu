@@ -23,7 +23,7 @@ continue to use the registry components.
 The thread uses a shared 56rem reading width for messages and the composer.
 Short interactive conversations sit above the docked composer, keeping the
 latest reply close to the input; history-only views retain top alignment.
-Message spacing is reduced locally without changing scroll or runtime behavior.
+Message spacing is reduced locally. Keep the stable portal in `RetainedMessageRoot` when updating user and assistant message markup. The reader can take a distant message body out of layout during a pane resize while React continues updating the same target.
 
 The `readOnly` prop reuses the same message, Markdown and tool components for
 explicit history-only mode, hiding the composer and suggestions. Both session
@@ -34,12 +34,11 @@ pagination, workspace/project information, and application-specific approvals. T
 entries are converted to the official args/result format in `frontend/features/conversations/model/messages.ts`;
 messages, composer, tool disclosures and Markdown use the registry components.
 
-Styles compile through `npm run chat:build`. `frontend/features/conversations/ui/chat.css` contains the stylesheet imports, legacy mount bridge, a scoped
+The shared workspace build supplies the Tailwind utilities and animation styles for all readers. The chat build adds the conversation stylesheet. Run `npm run build` to rebuild both. `frontend/features/conversations/ui/chat.css` contains the stylesheet imports, legacy mount bridge, a scoped
 Preflight reset, and compact application toolbar/overlay styles. Do not add a global reset to the old pages.
 
 The external-store runtime sends through `composer.send`, including the send
-button and the configured send shortcut during an active turn. The controller uses native
-`turn/steer` for a supplement rather than silently queueing a new turn. Unsupported
+button and the configured send shortcut during an active turn. The controller uses Codex `turn/steer` or another Antigravity `session/prompt` on the active connection to deliver a supplement. Unsupported
 edit/regenerate actions remain hidden. Tool groups and common labels use the shared application locale. Context, management and search controls live in
 `frontend/features/conversations/ui/controls.tsx`; `frontend/features/conversations/runtime/drafts.ts` adapts persistent drafts.
 

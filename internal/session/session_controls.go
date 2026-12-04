@@ -33,7 +33,7 @@ func (a *Service) ChatOptionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	provider = model.NormalizeProvider(provider)
 	if model.IsACPProvider(provider) {
-		httpx.WriteJSON(w, 200, a.acpChatOptions(r.Context(), provider))
+		httpx.WriteJSON(w, 200, a.acpChatOptions(r.Context(), provider, r.URL.Query().Get("basic") == "1"))
 		return
 	}
 	defaults, err := a.conversationPreferences(r.Context())

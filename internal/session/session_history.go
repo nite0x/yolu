@@ -317,7 +317,7 @@ func (a *Service) SessionHistoryHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if model.IsACPProvider(model.NormalizeProvider(record.Provider)) {
-		history, err := a.readACPSessionHistory(r.Context(), record)
+		history, err := a.readACPHistory(r.Context(), record, false, r.URL.Query().Get("cached") == "1")
 		if err != nil {
 			code := acpHistoryErrorCode(err)
 			httpx.RequestLogger(r.Context()).Warn("ACP session history load failed", "session_id", record.ID, "provider", record.Provider, "code", code, "error", err)

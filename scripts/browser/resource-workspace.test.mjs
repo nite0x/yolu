@@ -83,6 +83,7 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   });
   assert.equal(await measuredWidth(),initialWidth+48);
   await page.mouse.up();
+  await expect.poll(measuredWidth).toBe(initialWidth+48);
   await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.width).toBe(initialWidth+48);
   await resize.focus();await resize.press('ArrowLeft');
   await resource.getByRole('button',{name:'扩展资源工作区',exact:true}).click();
@@ -120,7 +121,7 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   }
   await resource.getByRole('button',{name:'关闭全部标签页',exact:true}).click();
   await expect(resource).toBeHidden();
-  await page.locator('.window-destinations [data-view="settings"]').click();
+  await page.locator('.window-sidebar-footer [data-view="settings"]').click();
   const settings=page.locator('iframe.workspace-page:visible').contentFrame();
   await expect(settings.getByRole('radio',{name:'固定在右侧',exact:true})).toBeChecked();
   await settings.getByText('抽屉',{exact:true}).click();

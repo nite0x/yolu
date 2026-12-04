@@ -314,6 +314,19 @@ func (c *stdioClient) ReplyError(id json.RawMessage, code int, message string) e
 	return c.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}})
 }
 
+type requestWrittenKey struct{}
+
+// WithRequestWritten observes a successfully written RPC frame before its reply.
+func WithRequestWritten(ctx context.Context, fn func()) context.Context {
+	return context.WithValue(ctx, requestWrittenKey{}, fn)
+}
+
+func RequestWritten(ctx context.Context) {
+	if fn, ok := ctx.Value(requestWrittenKey{}).(func()); ok {
+		fn()
+	}
+}
+
 func (c *stdioClient) Call(ctx context.Context, method string, params any, result any) error {
 	c.mu.Lock()
 	c.seq++
@@ -334,6 +347,7 @@ func (c *stdioClient) Call(ctx context.Context, method string, params any, resul
 	if err := c.writeContext(ctx, req); err != nil {
 		return err
 	}
+	RequestWritten(ctx)
 	response := func(resp rpcResponse) error {
 		if resp.Err != nil {
 			return resp.Err

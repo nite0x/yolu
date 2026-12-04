@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"worktree-hub/internal/acp"
+	"worktree-hub/internal/agy"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/model"
@@ -42,7 +43,7 @@ func testApp(t *testing.T) *App {
 	a.Projects.CredentialHelper = ""
 	a.openCloudSessions = nil
 	a.openAgy = func(context.Context, ...string) (acp.Client, acp.InitializeResult, error) {
-		return nil, acp.InitializeResult{}, fmt.Errorf("Antigravity is mocked in tests")
+		return nil, acp.InitializeResult{}, agy.ErrNotInstalled
 	}
 	a.openCursor = func(context.Context, ...string) (acp.Client, acp.InitializeResult, error) {
 		return nil, acp.InitializeResult{}, fmt.Errorf("Cursor is mocked in tests")

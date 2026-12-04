@@ -7,6 +7,7 @@ import {ComposerAddAttachment, ComposerAttachments, UserMessageAttachments} from
 import {File, getFileHref} from "./file"
 import {ThreadFollowupSuggestions} from "./follow-up-suggestions.aui"
 import {Image} from "./image"
+import {RetainedMessageRoot} from "./message-body"
 import {MarkdownText} from "./markdown-text"
 import {Reasoning, ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger} from "./reasoning.aui"
 import {ToolFallback} from "./tool-fallback.aui"
@@ -603,6 +604,8 @@ const MessageError: FC = () => {
 
 const AssistantMessage: FC = () => {
   const messageID = useAuiState(s => s.message.id);
+  const toolsOnly = useAuiState(s => s.thread.isRunning && s.message.isLast && s.message.content.some(p => p.type === "tool-call") &&
+    !s.message.content.some(p => (p.type === "text" && p.text.trim()) || p.type === "image" || p.type === "file"));
   const {
     ToolFallback: ToolFallbackComponent = ToolFallback,
     ToolGroup,
@@ -618,7 +621,7 @@ const AssistantMessage: FC = () => {
   const ACTION_BAR_HEIGHT = `min-h-7.5 ${ACTION_BAR_PT}`;
 
   return (
-    <MessagePrimitive.Root
+    <RetainedMessageRoot
       data-slot="aui_assistant-message-root"
       data-chat-message-id={messageID}
       data-role="assistant"
@@ -690,12 +693,13 @@ const AssistantMessage: FC = () => {
                   </div>
                 );
               case "indicator":
+                if (toolsOnly) return null;
                 return (
                   <span
                     data-slot="aui_assistant-message-indicator"
                     role="status"
                     className="animate-pulse font-sans"
-                    aria-label={uiText("Codex 正在工作")}
+                    aria-label={uiText("助手正在工作")}
                   >
                     {"●"}
                   </span>
@@ -705,6 +709,7 @@ const AssistantMessage: FC = () => {
             }
           }}
         </MessagePrimitive.GroupedParts>
+        {toolsOnly && <span role="status" className="text-xs text-muted-foreground">{uiText("正在处理，暂未输出正文…")}</span>}
         {AssistantMessageEnd && <AssistantMessageEnd />}
         <MessageError />
       </div>
@@ -716,7 +721,7 @@ const AssistantMessage: FC = () => {
         <BranchPicker />
         <AssistantActionBar />
       </div>
-    </MessagePrimitive.Root>
+    </RetainedMessageRoot>
   );
 };
 
@@ -819,10 +824,10 @@ const UserMessage: FC = () => {
   const messageID = useAuiState(s => s.message.id);
   const {UserText} = useContext(ThreadComponentsContext);
   return (
-    <MessagePrimitive.Root
+    <RetainedMessageRoot
       data-slot="aui_user-message-root"
       data-chat-message-id={messageID}
-      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] [&:where(>*)]:col-start-2"
+      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto]"
       data-role="user"
     >
       <UserMessageAttachments />
@@ -842,7 +847,7 @@ const UserMessage: FC = () => {
         data-slot="aui_user-branch-picker"
         className="col-span-full col-start-1 -me-1 justify-end"
       />
-    </MessagePrimitive.Root>
+    </RetainedMessageRoot>
   );
 };
 

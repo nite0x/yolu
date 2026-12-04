@@ -1,5 +1,6 @@
 import {useLayoutEffect, useRef} from "react"
 import type {ThreadRuntime} from "@assistant-ui/react"
+import {holdOffscreenMessages} from "./resize-history"
 import {setupConversationScrollbar} from "../scrollbar"
 import type {DraftRecord} from "./drafts"
 
@@ -85,7 +86,9 @@ export function useChatReading(controller: ConversationReadingController, thread
       controller.reading = {top: viewport.scrollTop, bottom, anchor: anchor?.dataset.chatMessageId || "", offset: anchor ? anchor.getBoundingClientRect().top - top : 0, latest: bottom ? latestMessage() : controller.reading.latest};
       controller.readingChanged();
     };
-    const onScroll = () => { record(); loadEarlier(); };
+    let held: ReturnType<typeof holdOffscreenMessages>;
+    let resizing = false;
+    const onScroll = () => { if (!resizing) { record(); loadEarlier(); } };
     const restore = () => {
       frame = 0;
       if (!visible()) return;
@@ -99,9 +102,9 @@ export function useChatReading(controller: ConversationReadingController, thread
         initialized = true;
         if (saved.bottom) saved.latest = latestMessage();
       }
-      loadEarlier();
+      if (!resizing) loadEarlier();
     };
-    const schedule = () => { if (!frame && visible()) frame = requestAnimationFrame(restore); };
+    const schedule = () => { if (!frame && !resizing && visible()) frame = requestAnimationFrame(restore); };
     const layout = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.phase === 'before') record();
@@ -112,11 +115,56 @@ export function useChatReading(controller: ConversationReadingController, thread
       schedule();
     });
     observer.observe(viewport.querySelector('[data-slot="aui_message-group"]') || viewport, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-chat-message-id']});
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    const blockSizes = new Map<Element, number>();
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
+      // A change in line count, header height or viewport height can move the
+      // bottom. A width-only notification between those changes cannot.
+      let heightChanged = false;
+      for (const entry of entries) {
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        if (blockSizes.get(entry.target) !== height) {
+          blockSizes.set(entry.target, height);
+          heightChanged = true;
+        }
+      }
+      if (resizing && controller.reading.bottom && !heightChanged) return;
+      // A historical anchor can move even if height changes above and below
+      // it cancel out. Restore it after layout and before paint in every case.
+      if (resizing || held) restore(); else schedule();
+    });
     if (header) resize?.observe(header, {box: 'border-box'});
     resize?.observe(viewport);
     if (viewport.firstElementChild) resize?.observe(viewport.firstElementChild);
     viewport.addEventListener('scroll', onScroll, {passive: true});
+    const flushHeld = () => {
+      if (resizing || !held) return;
+      held.flush(); held = undefined;
+      schedule();
+    };
+    const resizeHistory = (event: Event) => {
+      if ((event as CustomEvent).detail === "start") {
+        if (resizing || !visible()) return;
+        record(); resizing = true;
+        cancelAnimationFrame(frame); frame = 0;
+        if (held) held.resume(messages().nodes);
+        else held = holdOffscreenMessages(viewport, messages().nodes);
+      } else if (resizing) {
+        resizing = false;
+        held?.finish(() => { held = undefined; schedule(); });
+        schedule();
+      }
+    };
+    // Native Find and Select All also work while focus is on the host divider.
+    // Ordinary typing and clicking should not have to restore the whole thread.
+    const findOrSelect = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && ['f', 'g', 'a'].includes(event.key.toLowerCase())) flushHeld();
+    };
+    let parent: Window | undefined;
+    try { if (window.parent !== window && window.parent.document) parent = window.parent; } catch { /* The host may be cross-origin. */ }
+    window.addEventListener('keydown', findOrSelect, true);
+    parent?.addEventListener('keydown', findOrSelect, true);
+    window.addEventListener('beforeprint', flushHeld);
+    window.addEventListener('workhub:reader-resize', resizeHistory);
     window.addEventListener('workhub:chat-layout', layout);
     let previous = controller.getReadingSnapshot();
     let opening = controller.opening;
@@ -127,6 +175,11 @@ export function useChatReading(controller: ConversationReadingController, thread
     });
     schedule();
     return () => {
+      held?.flush(); held = undefined;
+      window.removeEventListener('keydown', findOrSelect, true);
+      parent?.removeEventListener('keydown', findOrSelect, true);
+      window.removeEventListener('beforeprint', flushHeld);
+      window.removeEventListener('workhub:reader-resize', resizeHistory);
       record(); disposed = true; cancelAnimationFrame(frame); observer.disconnect(); resize?.disconnect();
       disposeScrollbar();
       reader.style.removeProperty('--chat-header-height');

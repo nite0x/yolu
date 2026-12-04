@@ -453,7 +453,7 @@ func (a *Service) writeSessionBindings(w http.ResponseWriter, r *http.Request, r
 		items = append(items, v)
 	}
 	httpx.WriteJSON(w, 200, map[string]any{
-		"bindings": items, "cwd": cwd, "capabilities": model.CapabilitiesForProvider(record.Provider),
+		"bindings": items, "cwd": cwd, "capabilities": a.providerCapabilities(record.Provider),
 		"native_resume_requires_confirmation": managed,
 	})
 }

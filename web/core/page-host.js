@@ -142,6 +142,20 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     conversationMeta.set(id, meta);
   }
 
+  // Only notify mounted, visible readers, once at each end of the gesture.
+  let resizingReaders = [];
+  function startReaderResize(subtree) {
+    endReaderResize();
+    const candidates = subtree ? layoutEngine.listPanes(subtree).map(pane => panePages.get(pane.id)) : [...panePages.values()];
+    resizingReaders = candidates.filter(page => page && !page.frame.hidden && page.restored)
+      .map(page => page.frame.contentWindow);
+    for (const win of resizingReaders) win.dispatchEvent(new win.CustomEvent('workhub:reader-resize', {detail:'start'}));
+  }
+  function endReaderResize() {
+    for (const win of resizingReaders) win.dispatchEvent(new win.CustomEvent('workhub:reader-resize', {detail:'end'}));
+    resizingReaders = [];
+  }
+
   // A host render may run between pointermove and pointerup. Keep the pending
   // width separate from the saved preference until the splitter commits.
   let pendingRightWidth;
@@ -150,11 +164,6 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const leftReserve = navigationWidth();
     const max = Math.max(rightPanelEngine.minWidth, Math.min(rightPanelEngine.maxWidth, innerWidth - leftReserve - 360));
     return {min: rightPanelEngine.minWidth, max};
-  };
-  let rightResizeFrame = 0;
-  const paintRightWidth = () => {
-    rightResizeFrame = 0;
-    document.body.style.setProperty('--workspace-right-panel-width', pendingRightWidth + 'px');
   };
   function commitRightWidth(width) {
     if (rightPanelStore.getState().displayMode === 'expanded' && width < rightPanelBounds().max) {
@@ -176,15 +185,15 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       bounds: rightPanelBounds,
       resize: width => {
         pendingRightWidth = Math.round(width);
-        if (typeof requestAnimationFrame !== 'function') paintRightWidth();
-        else if (!rightResizeFrame) rightResizeFrame = requestAnimationFrame(paintRightWidth);
+        document.body.style.setProperty('--workspace-right-panel-width', pendingRightWidth + 'px');
       },
       commit: () => {
-        if (rightResizeFrame) { cancelAnimationFrame(rightResizeFrame); rightResizeFrame = 0; }
         const width = pendingRightWidth;
         pendingRightWidth = undefined;
         commitRightWidth(width);
       },
+      beforePointer: () => { if (!rightPanelOverlay()) startReaderResize(); },
+      after: () => { pendingRightWidth = undefined; endReaderResize(); },
     });
     rightPanelResize.addEventListener('dblclick', () => {
       commitRightWidth(Math.min(rightPanelEngine.defaultWidth, rightPanelBounds().max));
@@ -236,7 +245,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     renderLayout();
   }
   const conversationListBounds = () => sharedListWidth?.bounds() ?? {min:220, max:Math.max(220, Math.min(520, innerWidth - 360))};
-  const renderedConversationListWidth = () => sharedListWidth?.current() ?? conversationListWidth;
+  let resizingPane;
+  let liveListWidth;
+  const renderedConversationListWidth = () => liveListWidth ?? sharedListWidth?.current() ?? conversationListWidth;
   function rightPanelOverlay() {
     const st = rightPanelStore.getState();
     if (!st.open) return false;
@@ -259,8 +270,12 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const layout = store.getLayout();
     return layout.activePaneId || layoutEngine.listPanes(layout.root)[0]?.id || '';
   }
+  function visibleLayout() {
+    const saved = store.getLayout();
+    return resizingPane?.ratio === undefined ? saved : layoutEngine.resizeSplit(saved, resizingPane.id, resizingPane.ratio);
+  }
   function currentView() {
-    return layoutEngine.computeLayoutView(store.getLayout(), store.getInteraction(), layoutViewport(), constraints);
+    return layoutEngine.computeLayoutView(visibleLayout(), store.getInteraction(), layoutViewport(), constraints);
   }
   function canSplitActive() {
     const layout = store.getLayout();
@@ -664,16 +679,39 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     });
   }
 
-  function applyPaneFrameGeometry(view) {
+  const percent = value => Number((value * 100).toFixed(4)) + '%';
+  const pixelEdges = window.CSS?.supports?.('width', 'round(nearest, 50%, 1px)');
+  const inlineEdge = edge => edge === '0%' || edge === '100%' ? edge : `round(nearest, ${edge}, 1px)`;
+  function sizePaneInline(style, rect) {
+    const start = percent(rect.x), end = percent(rect.x + rect.width);
+    // Both frames share the same physical edge. With fractional percentages,
+    // WebKit can reflow both documents even for a one-pixel sidebar movement.
+    const left = pixelEdges ? inlineEdge(start) : start;
+    const right = pixelEdges ? inlineEdge(end) : end;
+    const width = !pixelEdges ? percent(rect.width) : start === '0%' ? right : `calc(${right} - ${left})`;
+    if (style.left !== left) style.left = left;
+    if (style.width !== width) style.width = width;
+  }
+  function applyPaneFrameGeometry(view, resizingDirection) {
     const compactOffset = view.isCompactFocusMode && view.isSplit;
     const dragId = store.getInteraction().draggingPaneId;
     for (const [paneId, page] of panePages) {
       const rect = view.paneRects.get(paneId);
+      if (resizingDirection) {
+        if (!rect || page.frame.hidden) continue;
+        const style = page.frame.style;
+        if (resizingDirection === 'horizontal') sizePaneInline(style, rect);
+        else {
+          const top = percent(rect.y), height = percent(rect.height);
+          if (style.top !== top) style.top = top;
+          if (style.height !== height) style.height = height;
+        }
+        continue;
+      }
       const active = conversationsPresented && !!rect;
       page.frame.hidden = !active;
       if (active) {
-        page.frame.style.left = `${(rect.x * 100).toFixed(4)}%`;
-        page.frame.style.width = `${(rect.width * 100).toFixed(4)}%`;
+        sizePaneInline(page.frame.style, rect);
         if (compactOffset) {
           page.frame.style.top = '37px';
           page.frame.style.height = 'calc(100% - 37px)';
@@ -733,17 +771,26 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       store.setMaximized(null);
       focusPane(paneId);
     },
-    onResizeStart: splitId => {
+    onResizeStart: (splitId, direction) => {
+      resizingPane = {id: splitId, direction, viewport: layoutViewport()};
+      // Only a change in inline size rewraps message history. Sibling
+      // branches and height-only splits keep their readers entirely live.
+      if (direction === 'horizontal') startReaderResize(layoutEngine.findNode(store.getLayout().root, splitId));
       store.setResizingSplit(splitId);
       renderPaneChrome();
     },
     onResize: (splitId, ratio) => {
-      store.resize(splitId, ratio);
-      // Fast path during drag: only update rects and dividers, zero DB writes.
-      applyPaneFrameGeometry(currentView());
-      renderPaneChrome();
+      if (resizingPane?.id !== splitId) { store.resize(splitId, ratio); return; }
+      resizingPane.ratio = ratio;
+      // Update retained iframe rectangles without rendering the React shell or
+      // notifying the persistent layout store on every animation frame.
+      const layout = layoutEngine.resizeSplit(store.getLayout(), splitId, ratio);
+      applyPaneFrameGeometry(layoutEngine.computeLayoutView(layout, store.getInteraction(), resizingPane.viewport, constraints), resizingPane.direction);
     },
     onResizeCommit: splitId => {
+      if (splitId && resizingPane?.id === splitId && resizingPane.ratio !== undefined) store.resize(splitId, resizingPane.ratio);
+      resizingPane = undefined;
+      endReaderResize();
       store.setResizingSplit(null);
       if (splitId) schedulePersist();
       renderLayout();
@@ -766,7 +813,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
     const navigator = navigation?.restored && navigation.frame.contentWindow.WorkHubPage;
     layoutEngine.render(paneChrome, {
-      layout: store.getLayout(),
+      layout: visibleLayout(),
       interaction: store.getInteraction(),
       viewport: layoutViewport(),
       container: pages,
@@ -783,15 +830,26 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     const expanded = sidebarExpanded();
     const mac = document.documentElement.getAttribute('data-workhub-platform') === 'macos';
     const toolbarWidth = expanded ? Math.min(listWidth, innerWidth) : navigationRailWidth();
-    const toolbarHeight = expanded && mac && toolbarWidth < 300 ? 72 : 36;
+    const wrapped = expanded && mac && toolbarWidth < 240;
+    const toolbarHeight = wrapped ? 72 : 36;
     document.body.style.setProperty('--workspace-navigation-width', navigationWidth() + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-width', toolbarWidth + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-height', toolbarHeight + 'px');
+    document.body.style.setProperty('--workspace-sidebar-footer-height', expanded ? '40px' : '0px');
     document.body.toggleAttribute('data-workspace-sidebar-collapsed', !expanded);
-    header.toggleAttribute('data-wrapped', expanded && mac && toolbarWidth < 300);
+    header.toggleAttribute('data-wrapped', wrapped);
     const width = listWidth + 'px';
     document.body.style.setProperty('--workspace-conversation-list-width', width);
-    navigation?.frame.contentDocument?.documentElement?.style.setProperty('--workspace-shared-list-width', width);
+    const navDoc = navigation?.frame.contentDocument;
+    // During a drag only the sidebar needs the changing width. Publishing an
+    // inherited property on the document would restyle even hidden routes.
+    const sidebar = navDoc?.querySelector('.sidebar');
+    if (liveListWidth !== undefined && sidebar) {
+      sidebar.style.width = width;
+    } else {
+      sidebar?.style.removeProperty('width');
+      navDoc?.documentElement?.style.setProperty('--workspace-shared-list-width', width);
+    }
   }
   function renderNavigationModal() {
     const open = !!(navigation?.visible && (navigation.modalOpen || !sharedLayout()));
@@ -1345,22 +1403,24 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     navigation = {...page, wrapper, resizeHandle};
     mountPage(navigation, wrapper);
     document.body.append(wrapper, resizeHandle);
-    let resizeFrame = 0;
-    const paint = () => { resizeFrame = 0; paintConversationListWidth(); };
     const resize = width => {
-      if (sharedListWidth) { sharedListWidth.resize(width); return; }
-      conversationListWidth = width;
-      if (typeof requestAnimationFrame !== 'function') paint();
-      else if (!resizeFrame) resizeFrame = requestAnimationFrame(paint);
+      liveListWidth = width;
+      paintConversationListWidth();
     };
     const commit = () => {
-      if (resizeFrame) { cancelAnimationFrame(resizeFrame); resizeFrame = 0; }
-      paint();
+      const width = liveListWidth;
+      liveListWidth = undefined;
+      if (width === undefined) return;
+      if (sharedListWidth) { sharedListWidth.resize(width); sharedListWidth.save(); }
+      else {
+        conversationListWidth = width;
+        try { localStorage.setItem('workhub:conversation-list-width:v1', String(width)); } catch {}
+      }
       renderLayout();
-      if (sharedListWidth) sharedListWidth.save();
-      else try { localStorage.setItem('workhub:conversation-list-width:v1', String(conversationListWidth)); } catch {}
     };
-    window.WorkHubLayout.setupSplitResize({handle: resizeHandle, container: document.body, panel: listSize, axis: 'x', bounds: conversationListBounds, resize, commit});
+    window.WorkHubLayout.setupSplitResize({handle: resizeHandle, container: document.body, panel: listSize, axis: 'x', bounds: conversationListBounds, resize, commit, beforePointer: startReaderResize,
+      after: () => { if (liveListWidth !== undefined) { liveListWidth = undefined; paintConversationListWidth(); } endReaderResize(); },
+    });
     resizeHandle.addEventListener('dblclick', () => {
       resize(sharedListWidth?.defaultWidth ?? Math.min(280, conversationListBounds().max));
       commit();

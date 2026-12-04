@@ -26,6 +26,7 @@ export interface ConversationView {
   sessions: Session[]
   loading: boolean
   error: string
+  agyListing?: boolean
   cloudErrors?: Map<string, string>
   checkedAt: number
   scrollTop: number

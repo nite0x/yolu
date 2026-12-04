@@ -3,11 +3,13 @@ package session
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"worktree-hub/internal/agy"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/execution"
 	"worktree-hub/internal/httpx"
@@ -102,9 +104,13 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 	if scope.paths == nil && scope.cwd == "" && a.openCloudSessions != nil {
 		scans.Go(func() { cloudIdentity, cloudErr = a.cloudCatalog(r.Context(), force) })
 	}
+	var agyFound, cursorFound map[string]model.Session
+	var agyErr, cursorErr error
+	if !archived && a.Execution.Remote == nil {
+		scans.Go(func() { agyFound, agyErr = a.listAgy(r.Context(), scope, force, true) })
+		scans.Go(func() { cursorFound, cursorErr = a.scanACPCatalog(r.Context(), model.ProviderCursor, scope, false) })
+	}
 	found, codexErr := a.sessionCatalog(r.Context(), scope, archived, force)
-	agyFound, agyErr := a.scanACPCatalog(r.Context(), model.ProviderAgy, scope, archived)
-	cursorFound, cursorErr := a.scanACPCatalog(r.Context(), model.ProviderCursor, scope, archived)
 	scans.Wait()
 	cached, err := a.cachedScope(scope, cloudIdentity)
 	if err != nil {
@@ -113,6 +119,9 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	respond := func(sessions []model.Session, cause error, provider string) {
 		result := map[string]any{"sessions": sessions}
+		if errors.Is(agyErr, errAgyListPending) {
+			result["discovery_pending"] = "agy"
+		}
 		if cause != nil {
 			result["error"] = cause.Error()
 			if provider != "" {
@@ -125,7 +134,7 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 		filtered := cached[:0]
 		for _, s := range cached {
 			if s.Archived == archived {
-				if s.Provider == model.ProviderCodexCloud {
+				if s.Provider == model.ProviderCodexCloud || s.Provider == model.ProviderAgy && agyErr != nil {
 					s.Available = true
 				}
 				a.decorateSessionActivity(&s)
@@ -203,7 +212,7 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 				listedSessions = cursorFound
 			}
 			_, listed := listedSessions[sessions[i].ID]
-			sessions[i].Available = listed || archived || a.ChatFor(sessions[i].ID) != nil || sessions[i].Source == "workbench"
+			sessions[i].Available = listed || sessions[i].Provider == model.ProviderAgy && agyErr != nil || archived || a.ChatFor(sessions[i].ID) != nil || sessions[i].Source == "workbench"
 			if !sessions[i].Available {
 				sessions[i].Error = "对话暂不可读取，请刷新重试"
 			}
@@ -224,6 +233,10 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if !hasProviderSessions(cached, model.ProviderCodexCloud) {
 		cloudErr = nil
+	}
+	if cloudErr == nil && agyErr != nil && !errors.Is(agyErr, errAgyListPending) && (!errors.Is(agyErr, agy.ErrNotInstalled) || hasProviderSessions(cached, model.ProviderAgy)) {
+		respond(sessions, fmt.Errorf("Antigravity 会话列表读取失败：%w", agyErr), model.ProviderAgy)
+		return
 	}
 	respond(sessions, cloudErr, model.ProviderCodexCloud)
 }
@@ -343,6 +356,7 @@ func (a *Service) ResumeSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Command = platform.DisplayCommand(p.Tool, p.Args, a.Execution.Remote == nil && platform.NativeWindows())
 		p.Title = model.ProviderName(record.Provider) + " · " + record.Name
+		a.acpIdle.evict(record.ID)
 		if err := a.Execution.LaunchSimpleTerminal(p); err != nil {
 			httpx.WriteJSON(w, 503, map[string]string{"error": err.Error(), "command": p.Command})
 			return

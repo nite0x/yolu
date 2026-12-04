@@ -63,15 +63,19 @@ export function setupWorkspacePanels() {
       const root = createRoot(host), width = container.getBoundingClientRect().width
       const pair = { container, list, detail, legacy, width }
       container.dataset.reactPanels = narrowLayout(width) ? "narrow" : "wide"
-      const observer = new ResizeObserver(() => {
-        const entry = roots.get(container), next = Math.round(container.getBoundingClientRect().width)
+      const observer = new ResizeObserver(entries => {
+        const entry = roots.get(container), next = Math.round(entries[0].contentRect.width)
         if (disposed || !entry || next === entry.width || !next) return
         const mode = narrowLayout(next) ? "narrow" : "wide"
-        const switching = container.dataset.reactPanels !== mode
-        const focused = switching && container.contains(document.activeElement) ? document.activeElement as HTMLElement : null
-        entry.width = next; entry.pair.width = next; container.dataset.reactPanels = mode
-        if (switching) { flushSync(() => entry.root.render(<Panels {...entry.pair} />)); if (focused?.isConnected) focused.focus({ preventScroll: true }) }
-        else entry.root.render(<Panels {...entry.pair} />)
+        entry.width = next
+        entry.pair.width = next
+        // The mounted panel group already follows its container through CSS.
+        // Only switching layout modes needs another React render.
+        if (container.dataset.reactPanels === mode) return
+        const focused = container.contains(document.activeElement) ? document.activeElement as HTMLElement : null
+        container.dataset.reactPanels = mode
+        flushSync(() => entry.root.render(<Panels {...entry.pair} />))
+        if (focused?.isConnected) focused.focus({ preventScroll: true })
       })
       roots.set(container, { root, observer, width, pair })
       const focused = container.contains(document.activeElement) ? document.activeElement as HTMLElement : null

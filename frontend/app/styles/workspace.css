@@ -1,4 +1,6 @@
 @import "../../shared/styles/base.css";
+@import "tw-animate-css";
+@import "tw-shimmer";
 @import "../../features/projects/ui/working-directories.css";
 @import "../../features/files/ui/browser.css";
 

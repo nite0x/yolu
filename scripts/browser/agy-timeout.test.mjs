@@ -33,9 +33,11 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} recovers the ag
   ]);
   await expect(provider).toBeChecked();
   await draft.getByRole('button',{name:'关闭设置',exact:true}).click();
+  const keys = [];
   let posts = 0;
   await page.route('**/api/sessions/new', async route => {
     posts++;
+    keys.push(route.request().postDataJSON().request_id);
     assert.equal(route.request().postDataJSON().provider,'agy');
     const response = await route.fetch();
     assert.equal((await response.json()).code, 'agy_creation_timeout');
@@ -52,4 +54,12 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} recovers the ag
   await expect(draft.getByText(/agy 创建对话超时，首条消息尚未发送/)).toBeVisible();
   await expect(editor).toHaveValue('Keep this first message');
   assert.equal(posts,1);
+  page.once('dialog', dialog => dialog.dismiss());
+  await draft.getByRole('button',{name:'发送消息',exact:true}).click();
+  await expect(editor).toHaveValue('Keep this first message');
+  assert.equal(posts,1);
+  page.once('dialog', dialog => dialog.accept());
+  await Promise.all([page.waitForResponse(r=>r.url().includes('/api/session-creations/')),draft.getByRole('button',{name:'发送消息',exact:true}).click()]);
+  assert.equal(posts,2);
+  assert.notEqual(keys[0],keys[1]);
 });

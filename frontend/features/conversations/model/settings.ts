@@ -6,7 +6,7 @@ export interface ChatModel {id:string;model:string;displayName:string;isDefault:
 export interface ProviderCapabilities { steer: boolean; fork: boolean; handoff: boolean; rate_limits: boolean; voice: boolean }
 export const normalizeProvider = (provider?: string): AgentProvider => provider === "agy" || provider === "cursor" ? provider : "codex";
 export const defaultCapabilities = (provider: AgentProvider, cloud = false): ProviderCapabilities => provider !== "codex" || cloud
-  ? {steer: false, fork: false, handoff: false, rate_limits: false, voice: false}
+  ? {steer: provider === "agy" && !cloud, fork: false, handoff: false, rate_limits: false, voice: false}
   : {steer: true, fork: true, handoff: true, rate_limits: true, voice: true};
 export type PermissionMode = "ask" | "auto" | "full";
 export interface TurnSettings extends Omit<ContractTurnSettings, "permission"> {permission?: PermissionMode}

@@ -81,9 +81,14 @@ export function createConversationList({list, sessionKey, render, remember}: {
       list.scrollTop = 0
     },
     sync(view: ListState | null) {
-      if (!view || !rows(view).length || !list.clientHeight) return
-      const previousLoadedCount = view.loadedCount
+      if (!view) return
       const items = rows(view)
+      // When the complete list is mounted there is no virtual window to
+      // advance. Reading clientHeight here would force layout in the same
+      // frame in which the host is also resizing both conversation readers.
+      if (!items.length || (list.dataset.windowStart === "0" && Number(list.dataset.windowEnd) === items.length && view.loadedCount >= items.length)) return
+      if (!list.clientHeight) return
+      const previousLoadedCount = view.loadedCount
       const loaded = Math.min(view.loadedCount, items.length)
       const append = list.scrollTop + list.clientHeight >= list.scrollHeight - 100 && loaded < items.length
       // Anchor corrections can themselves dispatch scroll events. Do not let

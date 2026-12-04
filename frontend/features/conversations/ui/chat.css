@@ -1,8 +1,4 @@
-@import "../../../shared/styles/base.css";
-@import "../../../shared/ui/conversation-surface.css";
 @import "@assistant-ui/react-markdown/styles/dot.css";
-@import "tw-animate-css";
-@import "tw-shimmer";
 @import "./session-directories.css";
 
 #assistantChatRoot { display: none; min-height: 0; height: 100%; }
@@ -50,7 +46,16 @@
 .aui-md-pre:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 /* Retained readers restore real message geometry. Replaying entry transforms
    for every saved message adds animation work and shifts the reading anchor. */
-.assistant-chat-scope [data-chat-message-id] { content-visibility: visible; animation: none; }
+@layer base {
+  .assistant-chat-scope [data-chat-message-id] { animation: none !important; }
+  .assistant-chat-scope [data-chat-message-id][data-chat-resize-held] {
+    box-sizing: border-box;
+    contain: strict;
+    flex: none;
+    block-size: var(--chat-resize-block-size);
+    content-visibility: hidden !important;
+  }
+}
 .chat-reading .aui-thread-root { position: relative; }
 .chat-reading .conversation-scrollbar { inset-block-start: var(--chat-header-overlap, 0px); }
 .chat-reading [data-slot="aui_thread-viewport"] {

@@ -141,6 +141,10 @@ func (a *chatRuntime) finishRun(run *ChatRun) {
 // beginCreation owns the provider startup after local validation. HTTP
 // cancellation ends validation, while shutdown ends untransferred startup.
 func (a *chatRuntime) beginCreation(ctx context.Context) (context.Context, func(), error) {
+	return a.beginCreationWithTimeout(ctx, 90*time.Second)
+}
+
+func (a *chatRuntime) beginCreationWithTimeout(ctx context.Context, timeout time.Duration) (context.Context, func(), error) {
 	a.chatMu.Lock()
 	defer a.chatMu.Unlock()
 	if a.chatsClosing {
@@ -149,7 +153,7 @@ func (a *chatRuntime) beginCreation(ctx context.Context) (context.Context, func(
 	if a.startups == nil {
 		a.startups = make(map[*backgroundTask]struct{})
 	}
-	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	startup := &backgroundTask{cancel: cancel, finished: make(chan struct{})}
 	a.startups[startup] = struct{}{}
 	return startCtx, func() {
@@ -266,6 +270,7 @@ func (run *ChatRun) fail(message string) {
 
 func (run *ChatRun) finishLocalTurn() {
 	run.change(func(s *ChatState) {
+		run.acpPrior = nil
 		s.Busy = false
 		s.Retrying = ""
 		s.Approvals = []ChatApproval{}

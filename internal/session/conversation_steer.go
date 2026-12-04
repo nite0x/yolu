@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/httpx"
@@ -19,6 +20,7 @@ type SteerTurnInput struct {
 	Text      string   `json:"text"`
 	Images    []string `json:"images"`
 	RequestID string   `json:"request_id"`
+	RunID     string   `json:"run_id,omitempty"`
 	TurnID    string   `json:"turn_id"`
 }
 
@@ -39,7 +41,11 @@ func (a *Service) ChatSteerHandler(w http.ResponseWriter, r *http.Request) {
 // Any ambiguous result leaves the receipt pending across restarts.
 func (a *Service) SteerTurn(ctx context.Context, session string, input SteerTurnInput) (ChatState, error) {
 	releaseControl := a.lockSessionControl(session)
-	defer releaseControl()
+	defer func() {
+		if releaseControl != nil {
+			releaseControl()
+		}
+	}()
 	input.Text = strings.TrimSpace(input.Text)
 	if input.RequestID == "" || len(input.RequestID) > 100 || input.TurnID == "" || len(input.TurnID) > 200 || (input.Text == "" && len(input.Images) == 0) || len(input.Text) > 64000 {
 		return ChatState{}, conversationFailure(400, "", "请输入补充消息并提供当前轮次及发送标识")
@@ -51,7 +57,7 @@ func (a *Service) SteerTurn(ctx context.Context, session string, input SteerTurn
 	if err != nil {
 		return ChatState{}, err
 	}
-	if model.IsACPProvider(record.Provider) {
+	if record.Provider == model.ProviderCursor {
 		return ChatState{}, conversationFailure(400, "", model.ProviderName(record.Provider)+" 对话暂不支持运行中补充引导，请等待本轮完成或停止后发送")
 	}
 	raw, _ := json.Marshal(input)
@@ -80,6 +86,24 @@ func (a *Service) SteerTurn(ctx context.Context, session string, input SteerTurn
 	state := run.snapshot()
 	if !state.Busy || state.TurnID != input.TurnID || (state.Status != "running" && state.Status != "waiting") {
 		return ChatState{}, conversationFailure(409, "", "当前轮次已变化，请刷新状态后发送")
+	}
+	if record.Provider == model.ProviderAgy {
+		done, err := a.submitAgySteer(ctx, run, input, fingerprint)
+		if err != nil {
+			return ChatState{}, err
+		}
+		releaseControl()
+		releaseControl = nil
+		timer := time.NewTimer(15 * time.Second)
+		defer timer.Stop()
+		select {
+		case err := <-done:
+			return run.snapshot(), err
+		case <-ctx.Done():
+			return ChatState{}, uncertainAgySteer()
+		case <-timer.C:
+			return ChatState{}, uncertainAgySteer()
+		}
 	}
 	run.mu.Lock()
 	client, _ := run.connection.(codex.LiveClient)

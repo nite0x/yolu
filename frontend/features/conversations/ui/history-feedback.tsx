@@ -9,9 +9,18 @@ export function HistoryUnavailable() {
     description={uiText("这是一条已有对话，当前没有可显示的消息。请重试读取历史，或在原生终端中检查会话。")} />;
 }
 
-export function HistoryFeedback({error, code, provider, loading, hasMessages, onRetry}: {
-  error: string; code?: string; provider: AgentProvider; loading: boolean; hasMessages: boolean; onRetry: () => void;
+export function HistoryFeedback({error, code, provider, loading, running, hasMessages, onRetry}: {
+  error: string; code?: string; provider: AgentProvider; loading: boolean; running: boolean; hasMessages: boolean; onRetry: () => void;
 }) {
+  if (running && code === "history_timeout") {
+    return <details className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground" data-history-feedback>
+      <summary className="cursor-pointer">{uiText("较早的消息加载超时，本轮仍在进行")}</summary>
+      <div className="mt-2 grid justify-items-start gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={onRetry}>{loading ? uiText("正在重试…") : uiText("重试读取历史")}</Button>
+        <pre className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere">{error}</pre>
+      </div>
+    </details>;
+  }
   let title = uiText("历史记录读取失败");
   let guidance = uiText("请稍后重试，或在原生终端中检查登录、网络和会话状态。");
   if (code === "history_timeout") {

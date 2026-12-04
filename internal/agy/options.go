@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+	"worktree-hub/internal/platform"
 
 	"worktree-hub/internal/acp"
 	"worktree-hub/internal/model"
@@ -146,4 +148,16 @@ func ParseModelsOutput(output string) []model.ChatModel {
 		})
 	}
 	return models
+}
+
+func IsOptionsDirectory(directory string) bool {
+	if !strings.HasPrefix(filepath.Base(directory), "yolu-agy-options-") {
+		return false
+	}
+	parent := filepath.Dir(directory)
+	if platform.SameWorkspacePath(parent, os.TempDir()) {
+		return true
+	}
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	return err == nil && platform.SameWorkspacePath(parent, temp)
 }

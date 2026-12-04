@@ -29,7 +29,7 @@ before(async () => {
 })
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30))
-function mount(t: {after: (callback: () => void) => void}) {
+function mount(t: {after: (callback: () => void) => void}, observeResize = false) {
   const errors: unknown[] = []
   const console = new VirtualConsole()
   console.on("jsdomError", error => errors.push(error))
@@ -53,17 +53,29 @@ function mount(t: {after: (callback: () => void) => void}) {
     const index = Number(this.dataset.messageIndex), top = index * 100 + (index >= 100 ? heightChange : 0) - viewport.scrollTop
     return {top, bottom:top + 100, height:100, left:0, right:800, width:800, x:0, y:top, toJSON() {}}
   }
+  const sizeObservers: {callback: ResizeObserverCallback; nodes: Set<Element>}[] = []
+  if (observeResize) Object.assign(w, {ResizeObserver: class {
+    nodes = new Set<Element>()
+    constructor(callback: ResizeObserverCallback) { sizeObservers.push({callback, nodes: this.nodes}) }
+    observe(node: Element) { this.nodes.add(node) }
+    disconnect() { this.nodes.clear() }
+  }})
   w.eval(bundle)
   const bridge = (w as unknown as {ReadingTest: {mount(controller: ConversationReadingController, html: string): () => void}}).ReadingTest
-  const unmount = bridge.mount(controller, `<div data-slot="aui_thread-viewport"><div data-slot="aui_message-group">${Array.from({length:256}, (_, index) => `<div data-chat-message-id="m${index}" data-message-index="${index}"><p>Message ${index}</p></div>`).join("")}</div></div>`)
+  const unmount = bridge.mount(controller, `<div data-slot="aui_thread-viewport"><div data-slot="aui_message-group">${Array.from({length:256}, (_, index) => `<div data-chat-message-id="m${index}" data-message-index="${index}"><div data-chat-body-slot><div><p>Message ${index}</p></div></div></div>`).join("")}</div></div>`)
   const viewport = w.document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!
-  Object.defineProperties(viewport, {clientHeight:{value:500}, scrollHeight:{get:()=>25600 + heightChange}})
+  Object.defineProperties(viewport, {clientHeight:{value:500}, scrollHeight:{configurable:true,get:()=>25600 + heightChange}})
   let disposed = false
   const dispose = () => {if (!disposed) {disposed = true; unmount()}}
   t.after(() => { dispose(); dom.window.close(); assert.deepEqual(errors, []) })
   return {
     w, viewport, controller, listeners, dispose,
     scroll(top: number) {viewport.scrollTop = top; viewport.dispatchEvent(new w.Event("scroll"))},
+    resizeContent(height: number) {
+      const target = viewport.firstElementChild!
+      const entry = {target, borderBoxSize:[{blockSize:height}]} as unknown as ResizeObserverEntry
+      for (const o of sizeObservers) if (o.nodes.has(target)) o.callback([entry], {} as ResizeObserver)
+    },
     counts: () => ({rectReads, latestReads}),
     grow() {heightChange = 80; w.document.querySelector('[data-chat-message-id="m99"] p')!.firstChild!.textContent = "Expanded message"},
     update() {entries = [{}]; for (const listener of listeners) listener()},
@@ -120,4 +132,89 @@ test("message replacement and ID changes invalidate the anchor index, and teardo
   assert.equal(h.viewport.scrollTop, 23115)
   h.dispose()
   assert.equal(h.listeners.size, 0)
+})
+
+test("live resizing holds only distant messages, reveals approaching messages, and restores the reading anchor",async t=>{
+  const h=mount(t)
+  await settle()
+  const {w,viewport}=h
+  viewport.getBoundingClientRect=()=>({top:0,bottom:500,height:500,width:800}) as DOMRect
+  const observed=new Set<Element>()
+  let reveal:(node:Element)=>void=()=>{}
+  Object.assign(w,{IntersectionObserver:class {
+    constructor(callback:(entries:{isIntersecting:boolean;target:Element}[])=>void) {reveal=node=>callback([{isIntersecting:true,target:node}])}
+    observe(node:Element){observed.add(node)}
+    unobserve(node:Element){observed.delete(node)}
+    disconnect(){observed.clear()}
+  }})
+  h.scroll(10015)
+  const anchor=h.controller.reading.anchor
+  const distant=viewport.querySelector<HTMLElement>('[data-chat-message-id=m1]')!
+  const original=distant.querySelector('p')!
+  const media=viewport.querySelector('[data-chat-message-id=m2]')!
+  media.append(w.document.createElement('video'))
+  const focused=viewport.querySelector('[data-chat-message-id=m3]')!
+  const input=w.document.createElement('input')
+  focused.append(input); input.focus()
+  const selected=viewport.querySelector('[data-chat-message-id=m4] p')!
+  const range=w.document.createRange()
+  range.selectNodeContents(selected)
+  w.getSelection()!.removeAllRanges()
+  w.getSelection()!.addRange(range)
+  assert.equal(w.getSelection()!.toString(),selected.textContent)
+  w.dispatchEvent(new w.CustomEvent('workhub:reader-resize',{detail:'start'}))
+  assert.equal(original.isConnected,false)
+  original.textContent='Updated during the drag'
+  assert.equal(media.hasAttribute('data-chat-resize-held'),false)
+  assert.equal(focused.hasAttribute('data-chat-resize-held'),false)
+  assert.equal(selected.isConnected,true)
+  assert.equal(distant.style.getPropertyValue('--chat-resize-block-size'),'100px')
+  assert.ok(observed.has(distant))
+  assert.equal(viewport.querySelector('[data-chat-message-id=m100]')?.hasAttribute('data-chat-resize-held'),false)
+  reveal(distant)
+  assert.equal(distant.querySelector('p'),original)
+  assert.equal(distant.textContent,'Updated during the drag')
+  assert.equal(distant.hasAttribute('data-chat-resize-held'),false)
+  w.dispatchEvent(new w.CustomEvent('workhub:reader-resize',{detail:'end'}))
+  const remaining=observed.size
+  assert.ok(remaining>0,'release returns before all distant messages are laid out')
+  await new Promise(resolve=>setTimeout(resolve,55))
+  assert.ok(observed.size<remaining && observed.size>0,'offscreen bodies return in batches')
+  w.dispatchEvent(new w.CustomEvent('workhub:reader-resize',{detail:'start'}))
+  const paused=observed.size
+  await new Promise(resolve=>setTimeout(resolve,55))
+  assert.equal(observed.size,paused,'another gesture pauses the pending work')
+  w.dispatchEvent(new w.CustomEvent('workhub:reader-resize',{detail:'end'}))
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'z'}))
+  assert.equal(observed.size,paused,'typing should not have to restore the whole history')
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'f',metaKey:true}))
+  assert.equal(observed.size,0)
+  assert.equal(viewport.querySelector('[data-chat-resize-held]'),null)
+  assert.equal(h.controller.reading.anchor,anchor)
+  assert.equal(viewport.scrollTop,10015)
+})
+
+test("width-only callbacks avoid redundant bottom scrolling but still restore a historical anchor", async t => {
+  const h = mount(t, true)
+  await settle()
+  const resize = (detail: string) => h.w.dispatchEvent(new h.w.CustomEvent('workhub:reader-resize', {detail}))
+  h.scroll(25100)
+  resize('start')
+  let heightReads = 0
+  Object.defineProperty(h.viewport, 'scrollHeight', {get() {heightReads++; return 25600}})
+  h.resizeContent(25600)
+  const first = heightReads
+  assert.ok(first > 0)
+  h.resizeContent(25600)
+  assert.equal(heightReads, first)
+  h.resizeContent(25680)
+  assert.ok(heightReads > first)
+  resize('end')
+  await settle()
+  h.scroll(10015)
+  resize('start')
+  const before = h.counts().rectReads
+  h.resizeContent(25680)
+  assert.ok(h.counts().rectReads > before)
+  resize('end')
 })

@@ -2,15 +2,15 @@ import {uiText} from "@/shared/i18n"
 import type {Root} from "react-dom/client"
 import {createRecoverableRoot as createRoot} from "@/shared/ui/feedback/root"
 import {flushSync} from "react-dom"
-import {ListTodo, FolderGit2, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, SquarePen, Ticket} from "lucide-react"
+import {ListTodo, FolderGit2, PanelLeftClose, PanelLeftOpen, Settings, SquarePen, Ticket} from "lucide-react"
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from "@/shared/ui/primitives/tooltip"
 import {setupSplitResize} from "@/shared/lib/split-resize"
 import {LayoutRoot, type LayoutRootProps} from "@/app/pane-layout/components/layout-root"
 import {resolveDropTarget} from "@/app/pane-layout/interactions/drag-and-drop"
 import {matchPaneShortcut} from "@/app/pane-layout/interactions/shortcuts"
 import {findGroupForConversation, isMultiPaneLayout} from "@/app/pane-layout/model/groups"
-import {createInitialLayout, movePane} from "@/app/pane-layout/model/operations"
-import {canSplitPaneInDirection, countPanes, findPane, findPaneByConversationId, listPanes, layoutFitsViewport} from "@/app/pane-layout/model/tree"
+import {createInitialLayout, movePane, resizeSplit} from "@/app/pane-layout/model/operations"
+import {canSplitPaneInDirection, countPanes, findNode, findPane, findPaneByConversationId, listPanes, layoutFitsViewport} from "@/app/pane-layout/model/tree"
 import {resourceContent, resourceSnapshot, resourceIdentity} from "@/app/pane-layout/model/content"
 import {DEFAULT_LAYOUT_CONSTRAINTS} from "@/app/pane-layout/model/types"
 import {createPaneLayoutPersistence} from "@/app/pane-layout/persistence/serializer"
@@ -26,13 +26,11 @@ export { createGlobalSearch } from "./search-loader"
 
 const roots = new WeakMap<HTMLElement, Root>()
 const destinations = [
-  { view: "sessions", label: "对话", Icon: MessageSquare },
   { view: "projects", label: "项目", Icon: FolderGit2 },
   { view: "issues", label: "Issues", Icon: Ticket },
   { view: "tasks", label: "任务", Icon: ListTodo },
-  { view: "settings", label: "设置", Icon: Settings },
 ] as const
-type Destination = typeof destinations[number]["view"]
+type Destination = typeof destinations[number]["view"] | "sessions" | "settings"
 type RefreshResult = "updated" | "pending" | "failed" | "cancelled"
 interface WindowChromeProps {
   ready: boolean
@@ -56,6 +54,13 @@ interface WindowChromeProps {
 }
 function WindowChrome(props: WindowChromeProps) {
   const sidebarLabel = props.sidebarExpanded ? uiText("收起侧栏") : uiText("展开侧栏")
+  const settingsActive = props.activeView === "settings"
+  const settingsLabel = uiText("设置")
+  const settingsButton = <button type="button" className="window-utility-button window-sidebar-settings"
+    data-view="settings" aria-label={settingsLabel} aria-current={settingsActive ? "page" : undefined}
+    disabled={!props.ready} onClick={() => props.navigate(settingsActive ? "sessions" : "settings")}>
+    <Settings aria-hidden="true" /><span className="window-sidebar-footer-label">{settingsLabel}</span>
+  </button>
   return <TooltipProvider delayDuration={450}><div className="window-header-row">
     <div className="window-header-leading">
       {props.toggleSidebar && <Tooltip>
@@ -66,20 +71,30 @@ function WindowChrome(props: WindowChromeProps) {
         </button></TooltipTrigger>
         <TooltipContent side="right" className="window-header-tooltip">{sidebarLabel}</TooltipContent>
       </Tooltip>}
+      {props.toggleSidebar && <span className="window-header-divider" aria-hidden="true" />}
       <nav className="window-destinations" aria-label={uiText("主导航")}>
         {destinations.map(({view, label, Icon}) => <Tooltip key={view}>
           <TooltipTrigger asChild><button type="button" className="window-utility-button"
             data-view={view} aria-label={uiText(label)} aria-current={props.activeView === view ? "page" : undefined}
             disabled={!props.ready} onClick={() => props.navigate(view)}><Icon aria-hidden="true" /></button></TooltipTrigger>
-          <TooltipContent side="bottom" className="window-header-tooltip">{uiText(label)}</TooltipContent>
+          <TooltipContent side={props.sidebarExpanded ? "bottom" : "right"} className="window-header-tooltip">{uiText(label)}</TooltipContent>
         </Tooltip>)}
       </nav>
       {props.createConversation && <div className="window-conversation-actions" role="group" aria-label={uiText("对话创建")}>
-        <button type="button" className="window-utility-button" aria-label={uiText("新建对话")}
-          title={uiText("新建对话")} disabled={!props.canCreateConversation} onClick={() => props.createConversation?.("current")}>
-          <SquarePen aria-hidden="true" />
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild><button type="button" className="window-utility-button" aria-label={uiText("新建对话")}
+            disabled={!props.canCreateConversation} onClick={() => props.createConversation?.("current")}>
+            <SquarePen aria-hidden="true" />
+          </button></TooltipTrigger>
+          <TooltipContent side={props.sidebarExpanded ? "bottom" : "right"} className="window-header-tooltip">{uiText("新建对话")}</TooltipContent>
+        </Tooltip>
       </div>}
+    </div>
+    <div className="window-sidebar-footer">
+      {props.sidebarExpanded ? settingsButton : <Tooltip>
+        <TooltipTrigger asChild>{settingsButton}</TooltipTrigger>
+        <TooltipContent side="right" className="window-header-tooltip">{settingsLabel}</TooltipContent>
+      </Tooltip>}
     </div>
   </div></TooltipProvider>
 }
@@ -108,6 +123,7 @@ export const paneLayout = {
   resourceIdentity,
   createInitialLayout,
   movePane,
+  resizeSplit,
   layoutFitsViewport,
   createStore: createPaneLayoutStore,
   createPersistence: createPaneLayoutPersistence,
@@ -116,6 +132,7 @@ export const paneLayout = {
   canSplitPaneInDirection,
   findGroupForConversation,
   isMultiPaneLayout,
+  findNode,
   findPane,
   findPaneByConversationId,
   listPanes,

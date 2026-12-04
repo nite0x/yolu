@@ -50,7 +50,9 @@ export class ChatController {
   private generation = 0;
   private handoffID?: string;
   private submitted?: {id?: string; text: string; attachments: readonly Attachment[]};
-  private pending?: SessionTarget & {text: string; images?: string[]; provider?: AgentProvider; request_id: string; settings?: TurnSettings; turn_id?: string};
+  private pending?: SessionTarget & {text: string; images?: string[]; provider?: AgentProvider; request_id: string; settings?: TurnSettings; turn_id?: string; run_id?:string};
+  private retryCreationID?: string;
+  private agyDetailsRequested = false;
   private openingApproval = false;
   private defaultsRefreshPending = false;
   private defaultAgentLoaded = false;
@@ -169,13 +171,14 @@ export class ChatController {
     if (echo) this.update({entries: this.snapshot.entries.filter(e => e.id !== echo.entry.id)});
   }
   private base() { return `/api/sessions/${encodeURIComponent(this.snapshot.session!.id)}`; }
-  canSend = () => !this.options.readOnly && !this.snapshot.session?.archived && (!!this.snapshot.session || (this.snapshot.cloudEnvironment === undefined ? !this.snapshot.optionsLoading || this.optionsReadyFor === this.snapshot.provider : !!this.snapshot.cloudEnvironment));
+  canSend = () => !this.options.readOnly && !this.snapshot.session?.archived && (!!this.snapshot.session || (this.snapshot.cloudEnvironment === undefined ? this.snapshot.provider === "agy" || !this.snapshot.optionsLoading || this.optionsReadyFor === this.snapshot.provider : !!this.snapshot.cloudEnvironment));
   resume = async () => {
     if (!this.snapshot.session) return;
     const flags: {native_permissions?:boolean} = {};
     for (;;) {
       try {
         await this.options.request(`${this.base()}/resume`, {method: "POST",body:JSON.stringify(flags)});
+        if (this.snapshot.provider === "agy") this.update({nativeResumeNotice:uiText("已请求在终端继续。Yolu 无法读取 Antigravity 终端的运行状态，请在终端确认本轮已结束后再从这里发送。")});
         return;
       } catch (error) {
         const {code,message} = error as {code?:string;message:string};
@@ -199,7 +202,7 @@ export class ChatController {
     if (this.snapshot.session?.id === session.id) {
       const merged = {...this.snapshot.session, ...session, provider: session.provider || this.snapshot.session.provider};
       const provider = normalizeProvider(merged.provider || this.snapshot.provider);
-      this.update({session: merged, provider, capabilities: defaultCapabilities(provider, isCloudSession(merged))});
+      this.update({session: merged, provider, ...(provider === this.snapshot.provider && isCloudSession(merged) === this.isCloud() ? {} : {capabilities: defaultCapabilities(provider, isCloudSession(merged))})});
     }
   };
   selectDraftExecution = (execution: NonNullable<ChatOptions["draftExecution"]>, persist = true) => {
@@ -332,6 +335,7 @@ export class ChatController {
   }
   private apply(chat: ChatState) {
     const previous = this.snapshot.chat;
+    if (this.snapshot.provider === "agy") for (const id of chat.accepted_inputs || []) this.removeEcho(id);
     if (chat.prediction && (chat.prediction.source_turn_id === this.dismissedPredictionTurn || this.snapshot.draft || this.draftAttachments.length)) {
       if (this.snapshot.draft || this.draftAttachments.length) this.dismissedPredictionTurn = chat.prediction.source_turn_id;
       chat = {...chat, prediction: undefined};
@@ -411,7 +415,7 @@ export class ChatController {
     const before = this.snapshot;
     const steering = before.chat.busy;
     if (!messageText && !images.length) return;
-    if (before.submitting || (steering && (!before.capabilities.steer || !before.chat.turn_id || !["running","waiting"].includes(before.chat.status))) || before.chat.blocked || !this.canSend()) throw new Error(uiText("当前暂不能发送，草稿已保留，请稍后重试"));
+    if (before.submitting || (steering && (before.provider === "agy" && before.chat.status !== "running" || !before.capabilities.steer || !before.chat.turn_id || !["running","waiting"].includes(before.chat.status))) || before.chat.blocked || !this.canSend()) throw new Error(uiText("当前暂不能发送，草稿已保留，请稍后重试"));
     try { validateImages(images); }
     catch (error) { this.update({error: (error as Error).message}); throw error; }
     const target: SessionTarget = before.session ? {}
@@ -423,9 +427,15 @@ export class ChatController {
       && JSON.stringify(this.pending.bindings) === JSON.stringify(target.bindings)
       && (this.pending.images || []).length === images.length
       && images.every((image, i) => image === this.pending?.images?.[i])
-      && this.pending?.turn_id === (steering ? before.chat.turn_id : undefined) && (steering || JSON.stringify(this.pending?.settings || {}) === JSON.stringify(settings));
-    const pending = samePending ? this.pending! : {text: messageText, ...(images.length ? {images} : {}), ...(createProvider ? {provider: createProvider} : {}), ...target, request_id: crypto.randomUUID(), settings, ...(steering ? {turn_id:before.chat.turn_id} : {})};
+      && this.pending?.turn_id === (steering ? before.chat.turn_id : undefined) && (this.pending?.run_id === (steering && before.provider === "agy" ? before.chat.id : undefined)) && (steering || JSON.stringify(this.pending?.settings || {}) === JSON.stringify(settings));
+    let reuse = samePending;
+    if (reuse && this.retryCreationID && this.retryCreationID === this.pending?.request_id) {
+      if (!window.confirm(uiText("首条消息尚未发送，但可能已创建空对话。已核对列表，要用当前草稿重新创建吗？"))) throw new Error(uiText("已保留草稿，请先核对对话列表。"));
+      reuse = false;
+    }
+    const pending = reuse ? this.pending! : {text: messageText, ...(images.length ? {images} : {}), ...(createProvider ? {provider: createProvider} : {}), ...target, request_id: crypto.randomUUID(), settings, ...(steering ? {turn_id:before.chat.turn_id,...(before.provider === "agy" ? {run_id:before.chat.id} : {})} : {})};
     this.pending = pending;
+    this.retryCreationID = undefined;
     const attachments = this.draftAttachments;
     const entry: Entry = {id: `local:${pending.request_id}`, turn_id: `local:${pending.request_id}`, kind: "user", text: messageText, ...(images.length ? {images} : {})};
     this.echoes.set(pending.request_id, {entry, known: new Set(mergeEntries(before.entries, before.chat.entries).map(entryKey)), turn: steering ? before.chat.turn_id : undefined, steering});
@@ -435,7 +445,7 @@ export class ChatController {
     try {
       let chat: ChatState;
       if (steering) {
-        const result = await this.options.request<{chat:ChatState;accepted:string}>(`${this.base()}/chat/steer`, {method:"POST",body:JSON.stringify({text: messageText,images,request_id:pending.request_id,turn_id:pending.turn_id})});
+        const result = await this.options.request<{chat:ChatState;accepted:string}>(`${this.base()}/chat/steer`, {method:"POST",body:JSON.stringify({text: messageText,images,request_id:pending.request_id,turn_id:pending.turn_id,run_id:pending.run_id})});
         if (result.accepted !== pending.request_id) throw new Error(uiText("补充消息未确认，草稿已保留"));
         chat = result.chat;
       } else if (!before.session) {
@@ -451,10 +461,11 @@ export class ChatController {
         });
         const createdProvider = normalizeProvider(result.session.provider || createProvider);
         const session = {...result.session, provider: result.session.provider || createdProvider};
-        this.update({session, provider: createdProvider, capabilities: defaultCapabilities(createdProvider, isCloudSession(session))}); this.options.created(session); chat = result.chat;
+        this.update({session, provider: createdProvider, capabilities: createdProvider === this.snapshot.provider && !isCloudSession(session) ? this.snapshot.capabilities : defaultCapabilities(createdProvider, isCloudSession(session))}); this.options.created(session); chat = result.chat;
       } else {
         chat = await this.options.request<ChatState>(`${this.base()}/chat`, {method: "POST", body: JSON.stringify({text: messageText, ...(images.length ? {images} : {}), request_id: pending.request_id, ...(Object.keys(settings).length ? {settings} : {})})});
       }
+      this.update({nativeResumeNotice:undefined});
       this.settleAttachments(attachments);
       this.pending = undefined; if (!steering) this.submitted = {id: chat.id, text, attachments}; this.apply(chat); this.draftChanged();
       if (steering && !chat.busy) void this.history();
@@ -469,6 +480,7 @@ export class ChatController {
       if (!before.session) this.clearCreationDraft(); return; }
         } catch { /* Keep the same idempotency key for an explicit retry. */ }
       }
+      if (!before.session && createProvider === "agy" && (error as {code?:string})?.code === "agy_creation_timeout") this.retryCreationID = pending.request_id;
       this.removeEcho(pending.request_id);
       if (restoreDraftOnError && !this.snapshot.draft) {
         this.update({draft: text}); this.draftChanged();
@@ -505,6 +517,11 @@ export class ChatController {
     const empty:DraftRecord={text:"",images:[],settings:{},project:"",reading:{top:0,bottom:true,anchor:"",offset:0},updated:Date.now()+1};
     this.draftPersistence.write(key,empty);
   }
+  loadDetailedOptions = () => {
+    if (!this.agyDetailsRequested && this.snapshot.optionsLoading) this.defaultsRefreshPending = true;
+    this.agyDetailsRequested = true;
+    return this.loadOptions();
+  };
   loadOptions = async () => {
     if(this.snapshot.optionsLoading) return;
     this.defaultsRefreshPending = false;
@@ -527,7 +544,7 @@ export class ChatController {
       return;
     }
     try {
-      const optionsPath = provider !== "codex" ? `/api/agents/chat-options?provider=${provider}` : "/api/codex/chat-options";
+      const optionsPath = provider !== "codex" ? `/api/agents/chat-options?provider=${provider}${provider === "agy" && !this.agyDetailsRequested ? "&basic=1" : ""}` : "/api/codex/chat-options";
       const [catalog,context] = await Promise.all([this.options.readOnly ? Promise.resolve({models:[],modes:[]}) : this.options.request<{models:ChatModel[];modes:string[];defaults?:ConversationDefaults;capabilities?:ProviderCapabilities}>(optionsPath),this.snapshot.session ? this.options.request<ChatContext>(`${this.base()}/context`) : Promise.resolve(undefined)]);
       if (normalizeProvider(this.snapshot.session?.provider || this.snapshot.provider) !== provider) return;
       // A retained draft can keep using its acknowledged provider options while

@@ -140,7 +140,19 @@ func (a *Service) ChatEventsHandler(w http.ResponseWriter, r *http.Request) {
 // frame. The count limit separately bounds fixed per-run bookkeeping.
 func (run *ChatRun) retainedBytesLocked() int {
 	size := 2048 + len(run.state.Error) + len(run.state.Notice) + len(run.state.SessionName)
-	for _, entry := range run.state.Entries {
+	size += historyEntriesBytes(run.state.Entries)
+	for path, snapshot := range run.baseline {
+		size += len(path) + snapshot.retainedBytes()
+	}
+	for path, snapshot := range run.finalSnapshots {
+		size += len(path) + snapshot.retainedBytes()
+	}
+	return 2 * size
+}
+
+func historyEntriesBytes(entries []HistoryEntry) int {
+	size := 0
+	for _, entry := range entries {
 		size += 512 + len(entry.ID) + len(entry.TurnID) + len(entry.Text) + len(entry.Command) + len(entry.Cwd)
 		if entry.Output != nil {
 			size += len(*entry.Output)
@@ -164,11 +176,5 @@ func (run *ChatRun) retainedBytesLocked() int {
 			}
 		}
 	}
-	for path, snapshot := range run.baseline {
-		size += len(path) + snapshot.retainedBytes()
-	}
-	for path, snapshot := range run.finalSnapshots {
-		size += len(path) + snapshot.retainedBytes()
-	}
-	return 2 * size
+	return size
 }

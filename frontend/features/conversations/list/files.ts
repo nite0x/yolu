@@ -129,7 +129,7 @@ export function createConversationFiles(document: Document, request: BrowserRequ
   }
   const widthKey = "workhub:conversation-files-width:v1"
   try { const saved = Number(window.localStorage.getItem(widthKey)); if (saved >= 320) reading.style.setProperty("--conversation-files-width", `${saved}px`) } catch { /* Optional storage. */ }
-  const disposeResize = setupSplitResize({handle:resizeHandle,container:reading,panel:dock,axis:"x",direction:-1,
+  const disposeResize = hosted ? () => {} : setupSplitResize({handle:resizeHandle,container:reading,panel:dock,axis:"x",direction:-1,
     bounds:()=>{const width=reading.getBoundingClientRect().width;return width>700?{min:320,max:width-328}:null},
     resize:width=>reading.style.setProperty("--conversation-files-width",`${width}px`),
     commit:()=>{try{window.localStorage.setItem(widthKey,reading.style.getPropertyValue("--conversation-files-width").replace("px",""))}catch{/* Optional storage. */}},

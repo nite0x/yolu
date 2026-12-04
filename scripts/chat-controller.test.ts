@@ -719,7 +719,7 @@ for (const provider of ["agy", "cursor"] as const) test(`switching provider to $
     request: async (path, init) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({path, body});
-      if (path === `/api/agents/chat-options?provider=${provider}`) {
+      if (path === `/api/agents/chat-options?provider=${provider}${provider === "agy" ? "&basic=1" : ""}`) {
         return {
           provider: provider,
           models: [{id: "gemini-3-pro", model: "gemini-3-pro", displayName: "Gemini 3 Pro", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: [{reasoningEffort: "high"}]}],
@@ -738,7 +738,7 @@ for (const provider of ["agy", "cursor"] as const) test(`switching provider to $
   assert.equal(c.getSnapshot().provider, provider);
   assert.equal(c.getSnapshot().capabilities.steer, false);
   assert.equal(c.getSnapshot().capabilities.fork, false);
-  assert.equal(requests[0].path, `/api/agents/chat-options?provider=${provider}`);
+  assert.equal(requests[0].path, `/api/agents/chat-options?provider=${provider}${provider === "agy" ? "&basic=1" : ""}`);
 
   await c.send("使用 Antigravity 检查测试");
   const createReq = requests.find(r => r.path === "/api/sessions/new");
@@ -802,7 +802,7 @@ test("fresh conversations load the configured default agent and its own defaults
   await c.loadOptions();
   assert.equal(c.getSnapshot().provider,"agy");
   assert.equal(c.getSnapshot().defaults.model,"gemini");
-  assert.deepEqual(paths,["/api/settings/default-agent","/api/agents/chat-options?provider=agy"]);
+  assert.deepEqual(paths,["/api/settings/default-agent","/api/agents/chat-options?provider=agy&basic=1"]);
 });
 
 test("a manual agent choice wins over a pending default-agent read", async () => {
@@ -864,8 +864,8 @@ for (const provider of ["agy", "cursor"] as const) test(`restored ${provider} hi
     assert.equal(c.getSnapshot().provider,provider);
     assert.equal(c.getSnapshot().session?.provider,provider);
     assert.equal(c.getSnapshot().capabilities.fork,false);
-    assert.equal(c.getSnapshot().capabilities.steer,false);
-    assert(paths.includes(`/api/agents/chat-options?provider=${provider}`));
+    assert.equal(c.getSnapshot().capabilities.steer,provider === "agy");
+    assert(paths.includes(`/api/agents/chat-options?provider=${provider}${provider === "agy" ? "&basic=1" : ""}`));
   } finally { c.disconnect(); }
 });
 

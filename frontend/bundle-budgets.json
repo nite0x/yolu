@@ -1,5 +1,6 @@
 {
   "assets": [
+    {"path": "web/chat/assistant.css", "bytes": 44000, "gzip_bytes": 8500},
     {"path": "web/ui/ui.js", "bytes": 940000, "gzip_bytes": 285000},
     {"path": "web/chat/assistant.js", "bytes": 1260000, "gzip_bytes": 380000},
     {"path": "web/ui/page-layout.js", "bytes": 470000, "gzip_bytes": 150000},

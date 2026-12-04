@@ -27,3 +27,27 @@ func TestFileChangeSummaryPreservesFilesBeyondPreviewLimit(t *testing.T) {
 		t.Fatal(entry.FileChanges[1])
 	}
 }
+
+func TestACPDiffCountsChangedLinesOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		add, del            int
+	}{
+		{"empty", "", "", 0, 0}, {"unchanged", "a\nb\n", "a\nb\n", 0, 0},
+		{"create", "", "a\n\n", 2, 0}, {"delete", "a\nb\n", "", 0, 2},
+		{"end of file", "a", "a\n", 1, 1},
+		{"prefix characters", "+++ old\n", "--- new\n", 1, 1},
+		{"whole snapshots", strings.Repeat("unchanged\n", 1920) + "before\nend\n", strings.Repeat("unchanged\n", 1920) + "after\nend\n", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patch := formatACPDiff(tc.before, tc.after)
+			f := historyFileChange("app.ts", patch)
+			if f.Additions != tc.add || f.Deletions != tc.del || len(patch) > 250 {
+				t.Fatalf("unexpected patch stats %+v (%d bytes)", f, len(patch))
+			}
+			if tc.name == "whole snapshots" && !strings.HasPrefix(patch, "@@ -1918,") {
+				t.Fatal(patch)
+			}
+		})
+	}
+}

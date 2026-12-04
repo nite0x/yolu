@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	defaultACPIdleTTL   = 10 * time.Minute
-	defaultACPIdleLimit = 4
+	defaultACPIdleTTL      = 10 * time.Minute
+	defaultACPIdleLimit    = 4
+	maxACPIdleHistoryBytes = finishedChatBudget / defaultACPIdleLimit
 )
 
 type idleACPSession struct {
@@ -24,6 +25,7 @@ type idleACPSession struct {
 	cancel    context.CancelFunc
 	catalog   acp.OptionCatalog
 	turnSeq   int
+	history   []HistoryEntry // replayed public history through the last completed turn
 	timer     *time.Timer
 	lastUsed  time.Time
 }
@@ -35,6 +37,7 @@ type idleACPSession struct {
 type acpSessionPool struct {
 	mu     sync.Mutex
 	idle   map[string]*idleACPSession
+	reads  map[string]*byte // latest interactive replay allowed to supply a warm connection
 	closed bool
 	ttl    time.Duration
 	limit  int
@@ -58,8 +61,39 @@ func (p *acpSessionPool) idleLimit() int {
 	return defaultACPIdleLimit
 }
 
+// A reader may finish after another reader, turn, archive or terminal launch.
+func (p *acpSessionPool) beginRead(id string) *byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reads == nil {
+		p.reads = make(map[string]*byte)
+	}
+	ticket := new(byte)
+	p.reads[id] = ticket
+	return ticket
+}
+
+func (p *acpSessionPool) endRead(id string, ticket *byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reads[id] == ticket {
+		delete(p.reads, id)
+	}
+}
+
+func (p *acpSessionPool) snapshot(id, provider, cwd string) ([]HistoryEntry, acp.OptionCatalog, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.idle[id]
+	if e == nil || e.provider != provider || e.cwd != cwd || !acp.ClientAlive(e.client) {
+		return nil, acp.OptionCatalog{}, false
+	}
+	return append([]HistoryEntry{}, e.history...), e.catalog, true
+}
+
 func (p *acpSessionPool) take(sessionID, provider, cwd, flagsKey string) (*idleACPSession, bool) {
 	p.mu.Lock()
+	delete(p.reads, sessionID)
 	entry := p.idle[sessionID]
 	if entry != nil {
 		delete(p.idle, sessionID)
@@ -79,18 +113,31 @@ func (p *acpSessionPool) take(sessionID, provider, cwd, flagsKey string) (*idleA
 	return entry, true
 }
 
-func (p *acpSessionPool) park(entry *idleACPSession) {
-	if entry == nil || entry.client == nil {
-		return
+func (p *acpSessionPool) park(entry *idleACPSession) { p.parkRead(entry, nil) }
+
+func (p *acpSessionPool) parkRead(entry *idleACPSession, ticket *byte) {
+	for _, old := range p.install(entry, ticket) {
+		closeIdleACPSession(old)
 	}
+}
+
+// Transfer ownership under the pool lock. Slow provider cleanup belongs to the
+// caller and must run outside both the pool and ChatRun state locks.
+func (p *acpSessionPool) install(entry *idleACPSession, ticket *byte) []*idleACPSession {
+	if entry == nil || entry.client == nil {
+		return nil
+	}
+	// Oversized histories stay available from native replay on the next turn.
+	// Never retain a partial history or close a currently running connection.
+	oversized := historyEntriesBytes(entry.history) > maxACPIdleHistoryBytes
 	var toClose []*idleACPSession
 
 	p.mu.Lock()
-	if p.closed || !acp.ClientAlive(entry.client) {
+	if p.closed || (ticket != nil && p.reads[entry.sessionID] != ticket) || !acp.ClientAlive(entry.client) {
 		p.mu.Unlock()
-		closeIdleACPSession(entry)
-		return
+		return []*idleACPSession{entry}
 	}
+	delete(p.reads, entry.sessionID)
 	if p.idle == nil {
 		p.idle = make(map[string]*idleACPSession)
 	}
@@ -101,6 +148,10 @@ func (p *acpSessionPool) park(entry *idleACPSession) {
 			prev.timer = nil
 		}
 		toClose = append(toClose, prev)
+	}
+	if oversized {
+		p.mu.Unlock()
+		return append(toClose, entry)
 	}
 	limit := p.idleLimit()
 	for len(p.idle) >= limit {
@@ -125,9 +176,7 @@ func (p *acpSessionPool) park(entry *idleACPSession) {
 	p.idle[entry.sessionID] = entry
 	p.mu.Unlock()
 
-	for _, evicted := range toClose {
-		closeIdleACPSession(evicted)
-	}
+	return toClose
 }
 
 func (p *acpSessionPool) expire(target *idleACPSession) {
@@ -145,6 +194,7 @@ func (p *acpSessionPool) expire(target *idleACPSession) {
 
 func (p *acpSessionPool) evict(sessionID string) {
 	p.mu.Lock()
+	delete(p.reads, sessionID)
 	entry := p.idle[sessionID]
 	if entry != nil {
 		delete(p.idle, sessionID)

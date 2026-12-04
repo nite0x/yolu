@@ -74,7 +74,7 @@ html[data-workhub-desktop] body[data-workspace-conversations] .workspace-pages{t
 .workspace-navigation-frame{position:absolute;inset:0;width:max(1200px,100vw);height:100%;border:0}
 .workspace-shared-navigation[data-modal]{width:100%;background:transparent}
 .workspace-shared-navigation[data-modal] .workspace-navigation-frame{width:100%}
-html[data-workhub-desktop] .workspace-shared-navigation{top:var(--workspace-sidebar-toolbar-height,36px)}
+html[data-workhub-desktop] .workspace-shared-navigation{top:var(--workspace-sidebar-toolbar-height,36px);bottom:var(--workspace-sidebar-footer-height,40px)}
 .workspace-shared-list-size{position:absolute;left:0;top:0;bottom:0;width:var(--workspace-conversation-list-width,280px);pointer-events:none}
 .workspace-list-placeholder{position:absolute;inset:6px 0 8px 8px;border:1px solid var(--yolu-border,#dfe4ee);border-radius:8px;background:var(--yolu-surface,#fff);padding:16px 12px;color:var(--yolu-muted-ink,#71809a);font-size:12px}
 .workspace-list-placeholder strong{display:block;color:var(--yolu-foreground,#334155);font-size:14px;margin-bottom:16px}
@@ -193,7 +193,7 @@ html[data-workhub-desktop] .workspace-right-panel-resize { top: 0; }
 
 /* Focus changes visibility, never the mounted conversation readers or drafts. */
 body[data-resource-focus] .workspace-right-panel { left: 0; width: 100%; max-width: none; z-index: 18; }
-body[data-resource-focus] :is(.workspace-pages, .workspace-shared-navigation, .workspace-shared-list-resize) { visibility: hidden; }
+body[data-resource-focus] :is(.workspace-pages, .workspace-shared-navigation, .workspace-shared-list-resize, .window-sidebar-footer) { visibility: hidden; }
 body[data-split-resizing] .resource-page-frame { pointer-events: none; }
 
 html[data-workhub-platform=windows] #workspaceNarrowPanes { right: 146px; }

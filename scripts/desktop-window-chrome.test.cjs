@@ -240,8 +240,8 @@ test('the shared sidebar toolbar removes utilities while retaining destinations,
     const controls = doc.getElementById('workhubWindowControls');
     const actions = doc.querySelector('.workhub-window-actions');
     const navigated = [], drafts = [], toggles = [];
-    const render = expanded => dom.window.WorkHubLayout.renderChrome(controls, {
-      ready:true, activeView:'projects', navigate:view => navigated.push(view),
+    const render = (expanded, activeView = 'projects') => dom.window.WorkHubLayout.renderChrome(controls, {
+      ready:true, activeView, navigate:view => navigated.push(view),
       canCreateConversation:true, createConversation:placement => drafts.push(placement),
       sidebarExpanded:expanded, toggleSidebar:() => toggles.push(!expanded),
       search:() => {}, refresh:async () => 'updated', toggleRightPanel:() => {},
@@ -256,11 +256,20 @@ test('the shared sidebar toolbar removes utilities while retaining destinations,
     assert.equal(controls.querySelector('img[src="/yolu.svg"]'), null);
     const navigation = controls.querySelector('.window-destinations');
     const destinations = [...navigation.querySelectorAll('button')];
-    assert.deepEqual(destinations.map(button => button.dataset.view), ['sessions','projects','issues','tasks','settings']);
+    assert.deepEqual(destinations.map(button => button.dataset.view), ['projects','issues','tasks']);
     assert(destinations.every(button => button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent));
     assert.equal(navigation.querySelector('[aria-current="page"]').dataset.view, 'projects');
-    destinations[2].click();
+    destinations[1].click();
     assert.deepEqual(navigated, ['issues']);
+    const settingsButton = controls.querySelector('.window-sidebar-footer [data-view="settings"]');
+    assert(settingsButton && settingsButton.querySelector('svg') && settingsButton.getAttribute('aria-label') === '设置');
+    settingsButton.click();
+    assert.deepEqual(navigated, ['issues', 'settings']);
+    render(true, 'settings');
+    assert.equal(controls.querySelector('.window-sidebar-footer [data-view="settings"]').getAttribute('aria-current'), 'page');
+    controls.querySelector('.window-sidebar-footer [data-view="settings"]').click();
+    assert.deepEqual(navigated, ['issues', 'settings', 'sessions']);
+    render(true, 'projects');
     doc.querySelector('.window-conversation-actions button').click();
     assert.deepEqual(drafts,['current']);
     const toggle = doc.querySelector('.window-sidebar-toggle');

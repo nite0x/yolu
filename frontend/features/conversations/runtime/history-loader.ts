@@ -40,7 +40,8 @@ export function createHistoryLoader(options: {
       options.update({loading: !background || !initial.entries.length});
       const current = () => observed.generation === options.lifecycle().generation;
       try {
-        let page = await options.request<History>(`${options.base()}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {signal: observed.signal});
+        const warm = background && !options.readOnly() && ["agy", "cursor"].includes(initial.session.provider || "");
+        let page = await options.request<History>(`${options.base()}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : warm ? "?cached=1" : ""}`, {signal: observed.signal});
         if (!current()) return;
         if (cursor && page.next_cursor === cursor) throw new Error(uiText("历史分页游标重复"));
         let fresh = page.entries;

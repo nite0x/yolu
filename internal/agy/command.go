@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -105,10 +106,12 @@ func Command(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
+var ErrNotInstalled = errors.New("未找到 Antigravity CLI（agy），请先安装并确认其在 PATH 中")
+
 func OpenACP(ctx context.Context, extraArgs ...string) (acp.Client, acp.InitializeResult, error) {
 	bin, _ := ResolveBinary()
 	if bin == "" {
-		return nil, acp.InitializeResult{}, fmt.Errorf("未找到 Antigravity CLI（agy），请先安装并确认其在 PATH 中")
+		return nil, acp.InitializeResult{}, ErrNotInstalled
 	}
 	args := append([]string{"acp", "--stdio"}, extraArgs...)
 	cmd := exec.CommandContext(ctx, bin, args...)

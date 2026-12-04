@@ -77,3 +77,26 @@ test("panels discover incomplete and replaced containers without scanning messag
   assert.equal(disconnects, 1)
   assert.ok(replacement.querySelector(".ui-panels-host"))
 })
+
+test("reader width changes within one layout mode do not render the panel group again", async t => {
+  const dom = new JSDOM('<html data-workspace-conversation><body><div class="session-browser-body"><div class="session-browser-list"></div><div id="sessionBrowserResize"></div><div class="session-browser-detail"><textarea></textarea></div></div></body></html>', {
+    url:"http://localhost", runScripts:"outside-only", pretendToBeVisual:true,
+  })
+  const w = dom.window
+  t.after(() => {w.dispatchEvent(new w.Event("pagehide")); w.close()})
+  let notify: (entries: {contentRect:{width:number}}[]) => void = () => {}
+  Object.assign(w,{ResizeObserver:class {constructor(fn: typeof notify){notify=fn} observe(){} disconnect(){}}})
+  let preferenceReads=0
+  const get=w.Storage.prototype.getItem
+  w.Storage.prototype.getItem=function(key) {
+    if (key==="workhub:conversation-list-width:v1") preferenceReads++
+    return get.call(this,key)
+  }
+  w.eval(bundle)
+  ;(w as unknown as {Panels:{setupWorkspacePanels():void}}).Panels.setupWorkspacePanels()
+  const mounted=preferenceReads
+  assert.ok(mounted>0)
+  for(let width=640;width<700;width++)notify([{contentRect:{width}}])
+  await new Promise(resolve=>setTimeout(resolve,25))
+  assert.equal(preferenceReads,mounted)
+})

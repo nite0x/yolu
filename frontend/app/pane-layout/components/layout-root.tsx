@@ -46,7 +46,7 @@ export interface LayoutRootProps {
   onClose: (paneId: string) => void
   onFocus: (paneId: string) => void
   onSelectNarrowPane?: (paneId: string) => void
-  onResizeStart: (splitId: string) => void
+  onResizeStart: (splitId: string, direction: "horizontal" | "vertical") => void
   onResize: (splitId: string, ratio: number) => void
   onResizeCommit: (splitId: string) => void
   onResetRatio: (splitId: string) => void

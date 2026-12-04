@@ -1,4 +1,4 @@
-interface SessionResult { sessions: Record<string, unknown>[]; error?: string; error_provider?: string }
+interface SessionResult { sessions: Record<string, unknown>[]; error?: string; error_provider?: string; discovery_pending?: string }
 type Request = <T>(path: string, options: {environment: string}) => Promise<T>
 interface RequestEntry { promise: Promise<SessionResult>; updated: number; pending: boolean }
 

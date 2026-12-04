@@ -32,7 +32,7 @@ export function ChatChangeSummary() {
     <header className="chat-change-heading">
       <button type="button" className="chat-change-toggle" aria-expanded={filesOpen} aria-controls={filesID} aria-label={uiText("{0}已编辑的 {1} 个文件", filesOpen ? uiText("收起") : uiText("展开"), files.length)} onClick={() => setFilesOpen(current => !current)}>
         <span className="chat-change-icon"><FileDiffIcon aria-hidden="true" /></span>
-        <span className="chat-change-title"><strong>{uiText("已编辑 {0} 个文件", files.length)}</strong><ChangeCounts additions={additions} deletions={deletions} /></span>
+        <span className="chat-change-title"><strong>{uiText("已编辑 {0} 个文件", files.length)}</strong><span className="flex items-center gap-1 text-xs text-muted-foreground">{uiText("累计")} <ChangeCounts additions={additions} deletions={deletions} /></span></span>
         <ChevronDownIcon aria-hidden="true" className={filesOpen ? "is-open" : ""} />
       </button>
       <button type="button" className="chat-change-view" aria-expanded={allOpen} onClick={() => {setFilesOpen(true); setExpanded(allOpen ? [] : files.map(file => file.path));}}>{allOpen ? uiText("收起变更") : uiText("查看变更")}</button>

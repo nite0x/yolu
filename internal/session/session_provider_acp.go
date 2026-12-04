@@ -88,6 +88,7 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 		Provider:    provider,
 		Name:        name,
 		TitleSource: "initial",
+		Permission:  input.Settings.Permission,
 		Cwd:         plan.Cwd,
 		CreatedAt:   now,
 		UpdatedAt:   now,

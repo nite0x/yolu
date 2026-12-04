@@ -116,3 +116,13 @@ func CloseSession(client Client, session string, supportsClose bool) {
 func CancelSession(client Client, session string) error {
 	return client.Notify("session/cancel", map[string]any{"sessionId": session})
 }
+
+// ForkSession copies the complete conversation. Some implementations replay
+// history on this connection before returning the new session ID.
+func ForkSession(ctx context.Context, c Client, source, cwd string) (SessionSetupResult, error) {
+	return callWithUpdates[SessionSetupResult](ctx, c, "session/fork", map[string]any{"sessionId": source, "cwd": cwd, "mcpServers": []any{}}, 0, func(m Message) {
+		if len(m.ID) > 0 {
+			_ = c.ReplyError(m.ID, -32601, "Unsupported request during fork")
+		}
+	})
+}

@@ -364,7 +364,7 @@ function renderConversationList() {
   const view = conversationState.current;
   if (!view || view.environment !== activeEnvironment) return;
   const items = [...view.sessions,...conversationTerminalItems(view)];
-  const initialLoading = !items.length && (view.loading || !view.checkedAt && !view.error);
+  const initialLoading = !items.length && (view.loading || view.agyListing || !view.checkedAt && !view.error);
   // The shared navigation owns the list in host-managed conversation layouts.
   // Release rows from an earlier ordinary page instead of rendering hidden copies.
   if (document.documentElement.hasAttribute('data-workspace-conversation')) {
@@ -490,7 +490,7 @@ function renderConversationList() {
   }
   list.dataset.loadedCount = String(loaded); list.dataset.windowStart = String(start); list.dataset.windowEnd = String(end); list.dataset.totalCount = String(sessions.length);
   if (scrollTarget) [...list.querySelectorAll('[data-conversation-session]')].find(el => el.dataset.conversationSession === scrollTarget)?.scrollIntoView({block:'nearest'});
-  if (list.clientHeight && list.scrollHeight <= list.clientHeight && loaded < view.listRows.length) scheduleConversationListScroll();
+  if (loaded < view.listRows.length && list.clientHeight && list.scrollHeight <= list.clientHeight) scheduleConversationListScroll();
   const running = sessions.filter(s => ['starting','running','stopping','handoff'].includes(s.chat_status)).length;
   const waiting = sessions.filter(s => s.chat_status === 'waiting').length;
   const unavailable = view.error && !items.length;
@@ -502,7 +502,7 @@ function renderConversationList() {
     view.error ? uiText(" · 部分结果未更新") : '',
     running ? uiText(" · {0} 个运行中", running) : '',
     waiting ? uiText(" · {0} 个待确认", waiting) : '',
-    view.loading ? uiText(" · 更新中") : '',
+    view.agyListing ? uiText(" · Antigravity 会话正在后台更新") : view.loading ? uiText(" · 更新中") : '',
   ].join('');
   count.setAttribute('aria-label', countLabel);
   count.title = countLabel;
@@ -667,6 +667,7 @@ async function refreshConversations(force = false) {
   const query = conversationState.beginQuery(view, requestKey, environments.map(e => e.id), () => activeEnvironment);
   renderConversationList();
   const current = query.current, errors = query.errors;
+  view.agyListing = false;
   function publish() {
     if (!query.publish()) return;
     if (view === conversationState.current && conversationVisible()) {
@@ -694,6 +695,7 @@ async function refreshConversations(force = false) {
       if (!current()) return;
       const sessions = conversationListedSessions(result, environment);
       const error = result.error ? environmentName(environment) + '：' + result.error : undefined;
+      if (result.discovery_pending === "agy") view.agyListing = true;
       query.receive(environment, sessions, error, result.error_provider);
     } catch (error) {
       if (!current()) return;

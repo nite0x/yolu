@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"worktree-hub/internal/agy"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/httpx"
 	"worktree-hub/internal/model"
@@ -44,7 +45,9 @@ func (a *Service) SearchSessionsHandler(w http.ResponseWriter, r *http.Request) 
 		scans.Go(func() { _, archiveErr = a.sessionCatalog(r.Context(), sessionScope{}, true, false) })
 		scans.Wait()
 		discoveryErr = errors.Join(activeErr, archiveErr)
-	case model.ProviderAgy, model.ProviderCursor:
+	case model.ProviderAgy:
+		_, discoveryErr = a.listAgy(r.Context(), sessionScope{}, false, true)
+	case model.ProviderCursor:
 		// Antigravity is optional, as it is on the Conversations page.
 		_, _ = a.scanACPCatalog(r.Context(), provider, sessionScope{}, false)
 	default:
@@ -74,7 +77,9 @@ func (a *Service) SearchSessionsHandler(w http.ResponseWriter, r *http.Request) 
 		sessions = slices.DeleteFunc(sessions, func(session model.Session) bool { return session.Provider != provider })
 	}
 	result := map[string]any{"sessions": sessions}
-	if discoveryErr != nil {
+	if errors.Is(discoveryErr, errAgyListPending) {
+		result["discovery_pending"] = "agy"
+	} else if discoveryErr != nil && !errors.Is(discoveryErr, agy.ErrNotInstalled) {
 		result["error"] = discoveryErr.Error()
 	}
 	httpx.WriteJSON(w, 200, result)

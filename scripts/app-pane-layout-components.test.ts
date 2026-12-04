@@ -233,7 +233,7 @@ test("LayoutRoot renders compact focus switcher on narrow viewports and drop pre
   assert.equal(preview.dataset.zone, "center")
 })
 
-test("SplitContainer supports live pointer and keyboard resize without aborting on re-render and ignores modified arrows", t => {
+test("SplitContainer resizes both panes during a drag and supports keyboard resize without aborting on re-render and ignores modified arrows", t => {
   const { dom, host, root } = mountLayoutDom(t)
   // Disable rAF so pointermove applies synchronously in test
   dom.window.requestAnimationFrame = undefined as unknown as typeof window.requestAnimationFrame
@@ -297,7 +297,9 @@ test("SplitContainer supports live pointer and keyboard resize without aborting 
   assert.equal(host.dataset.splitResizing, "x")
   dom.window.document.dispatchEvent(pEvent("pointermove", { clientX: 560, clientY: 300 }))
   assert.ok(Math.abs((store.getLayout().root as SplitNode).ratio - 0.4) < 1e-4)
+  assert.equal(commits, 0)
   dom.window.document.dispatchEvent(pEvent("pointerup", { clientX: 560, clientY: 300 }))
+  assert.ok(Math.abs((store.getLayout().root as SplitNode).ratio - 0.4) < 1e-4)
   assert.equal(commits, 1)
   assert.equal(host.hasAttribute("data-split-resizing"), false)
 

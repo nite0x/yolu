@@ -946,7 +946,8 @@ for (const existing of [false, true]) test(`a slow ${existing ? "send" : "creati
     await until(() => h.input()); h.type("马上进入对话"); await tick();
     h.w.document.querySelector<HTMLButtonElement>(".aui-composer-send")!.click();
     await until(() => h.w.document.querySelector('[data-slot="aui_user-message-root"]')?.textContent?.includes("马上进入对话"));
-    assert.match(h.w.document.querySelector(".chat-status")?.textContent || "", /发送中/);
+    assert.equal(h.w.document.querySelector(".chat-status[data-state=sending]"), null);
+    assert.equal(h.w.document.querySelector(".chat-run-indicator[role=status]")?.textContent, "正在发送…");
     const chat = {...idleChat(), id: requestID, turn_id: "turn", status: "completed", session_name: "Codex 的简短标题", entries: [{id: "u", turn_id: "turn", kind: "user", text: "马上进入对话"}]};
     accept(existing ? chat : {session, chat});
     await until(() => h.w.document.querySelector("#assistantChatTitle")?.textContent === "Codex 的简短标题");

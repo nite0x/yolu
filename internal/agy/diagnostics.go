@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"errors"
 	"os/user"
 	"runtime"
 	"time"
@@ -97,6 +98,9 @@ func Diagnose(ctx context.Context, open func(context.Context, ...string) (acp.Cl
 				Message: "Antigravity 尚未登录",
 				Advice:  "请在终端运行 agy 或 agy acp --login 完成认证后重试。",
 			})
+		} else if errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+			report.Status = "warning"
+			report.Checks = append(report.Checks, DiagnosticCheck{ID: "auth", Name: "登录与对话接口", Status: "warning", Message: "ACP 已连接，session/list 在快速检测时限内尚未返回", Advice: "冷启动可能正在刷新云端账户或模型。请检查 agy 日志中的 DNS 或网络超时；对话列表会在后台继续发现会话。"})
 		} else {
 			report.Status = "warning"
 			report.Checks = append(report.Checks, DiagnosticCheck{

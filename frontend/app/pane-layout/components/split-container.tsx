@@ -1,3 +1,4 @@
+import {createResizeFrame, onResizeWindowBlur} from "@/shared/lib/resize-frame"
 import { uiText } from "@/shared/i18n"
 import { memo, useEffect, useRef, type ReactNode } from "react"
 import {
@@ -13,7 +14,7 @@ export interface SplitContainerProps {
   container: HTMLElement | null
   constraints: LayoutConstraints
   resizingSplitId: string | null
-  onResizeStart: (splitId: string) => void
+  onResizeStart: (splitId: string, direction: "horizontal" | "vertical") => void
   onResize: (splitId: string, ratio: number) => void
   onResizeCommit: (splitId: string) => void
   onResetRatio: (splitId: string) => void
@@ -64,58 +65,41 @@ export const SplitContainer = memo(function SplitContainer({
     const ownerWindow = ownerDocument.defaultView
     if (!ownerWindow) return
 
-    let drag:
-      | {
-          pointerId: number
-          moved: boolean
-          containerBox: { left: number; top: number; width: number; height: number }
-        }
-      | undefined
-    let frameId = 0
-    let pendingCoord: number | null = null
+    let drag: {
+      pointerId: number
+      metrics: NonNullable<ReturnType<typeof computeSplitPixelMetrics>>
+      startCoordinate: number
+      startRatio: number
+      nextRatio: number | null
+      applied: number
+    } | undefined
 
-    const applyResize = (coord: number, box: { left: number; top: number; width: number; height: number }) => {
-      const metrics = computeSplitPixelMetrics(
-        latestRoot.current,
-        latestNode.current.id,
-        latestNode.current.direction,
-        box,
-        constraints,
-      )
-      if (!metrics) return false
-      const nextRatio = ratioFromPointerCoordinate(coord, metrics)
-      callbacksRef.current.onResize(latestNode.current.id, nextRatio)
-      return true
+    const paint = (ratio: number) => {
+      const first = `${(ratio * 100).toFixed(4)}%`
+      const second = `${((1 - ratio) * 100).toFixed(4)}%`
+      const before = handle.previousElementSibling as HTMLElement | null
+      const after = handle.nextElementSibling as HTMLElement | null
+      if (before) before.style.flexBasis = first
+      if (after) after.style.flexBasis = second
+      handle.style[latestNode.current.direction === "horizontal" ? "left" : "top"] = first
+      handle.setAttribute("aria-valuenow", String(Math.round(ratio * 100)))
+      callbacksRef.current.onResize(latestNode.current.id, ratio)
     }
-
-    const flushFrame = () => {
-      frameId = 0
-      if (!drag || pendingCoord === null) return
-      const coord = pendingCoord
-      pendingCoord = null
-      if (!applyResize(coord, drag.containerBox)) {
-        finish(drag.pointerId)
-      }
-    }
-
-    const finish = (pointerId?: number) => {
+    const frames = createResizeFrame(ownerWindow, ratio => {
+      if (!drag || ratio === drag.applied) return
+      drag.applied = ratio
+      paint(ratio)
+    })
+    const finish = (pointerId?: number, commit = false) => {
       if (!drag || (pointerId !== undefined && pointerId !== drag.pointerId)) return
-      if (frameId) {
-        ownerWindow.cancelAnimationFrame?.(frameId)
-        frameId = 0
-      }
-      if (pendingCoord !== null) {
-        applyResize(pendingCoord, drag.containerBox)
-        pendingCoord = null
-      }
+      if (commit) frames.flush()
+      else frames.cancel()
       const current = drag
       drag = undefined
+      if (!commit && current.applied !== current.startRatio) paint(current.startRatio)
       container.removeAttribute("data-split-resizing")
-      if (handle.hasPointerCapture?.(current.pointerId)) {
-        handle.releasePointerCapture(current.pointerId)
-      }
-      if (current.moved) callbacksRef.current.onResizeCommit(latestNode.current.id)
-      else callbacksRef.current.onResizeCommit("")
+      if (handle.hasPointerCapture?.(current.pointerId)) handle.releasePointerCapture(current.pointerId)
+      callbacksRef.current.onResizeCommit(commit && current.applied !== current.startRatio ? latestNode.current.id : "")
     }
 
     const onPointerDown = (event: PointerEvent) => {
@@ -131,27 +115,33 @@ export const SplitContainer = memo(function SplitContainer({
       if (!metrics) return
       event.preventDefault()
       handle.focus({ preventScroll: true })
-      drag = { pointerId: event.pointerId, moved: false, containerBox: box }
+      const horizontal = latestNode.current.direction === "horizontal"
+      drag = {
+        pointerId: event.pointerId, metrics, startRatio: latestNode.current.ratio, nextRatio: null,
+        startCoordinate: horizontal ? event.clientX : event.clientY,
+        applied: latestNode.current.ratio,
+      }
       container.dataset.splitResizing = latestNode.current.direction === "horizontal" ? "x" : "y"
-      callbacksRef.current.onResizeStart(latestNode.current.id)
+      callbacksRef.current.onResizeStart(latestNode.current.id, latestNode.current.direction)
       handle.setPointerCapture?.(event.pointerId)
     }
 
     const onPointerMove = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.pointerId) return
-      drag.moved = true
-      const coord =
-        latestNode.current.direction === "horizontal" ? event.clientX : event.clientY
-      if (typeof ownerWindow.requestAnimationFrame === "function") {
-        pendingCoord = coord
-        if (!frameId) frameId = ownerWindow.requestAnimationFrame(flushFrame)
-      } else if (!applyResize(coord, drag.containerBox)) {
-        finish(event.pointerId)
-      }
+      const coord = latestNode.current.direction === "horizontal" ? event.clientX : event.clientY
+      const original = drag.metrics.splitAxisStart + drag.startRatio * drag.metrics.splitAxisSize
+      drag.nextRatio = ratioFromPointerCoordinate(original + coord - drag.startCoordinate, drag.metrics)
+      frames.set(drag.nextRatio)
     }
 
-    const onPointerEnd = (event: PointerEvent) => finish(event.pointerId)
-    const onBlur = () => finish()
+    const onPointerEnd = (event: PointerEvent) => {
+      if (event.type === "pointerup" && drag) {
+        const coord = latestNode.current.direction === "horizontal" ? event.clientX : event.clientY
+        if (drag.nextRatio !== null || coord !== drag.startCoordinate) onPointerMove(event)
+      }
+      finish(event.pointerId, event.type === "pointerup")
+    }
+    const disposeBlur = onResizeWindowBlur(ownerDocument, () => !!drag && !!handle.hasPointerCapture?.(drag.pointerId), () => finish())
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -193,7 +183,6 @@ export const SplitContainer = memo(function SplitContainer({
     ownerDocument.addEventListener("pointerup", onPointerEnd)
     ownerDocument.addEventListener("pointercancel", onPointerEnd)
     handle.addEventListener("lostpointercapture", onPointerEnd)
-    ownerWindow.addEventListener("blur", onBlur)
 
     return () => {
       finish()
@@ -204,7 +193,7 @@ export const SplitContainer = memo(function SplitContainer({
       ownerDocument.removeEventListener("pointerup", onPointerEnd)
       ownerDocument.removeEventListener("pointercancel", onPointerEnd)
       handle.removeEventListener("lostpointercapture", onPointerEnd)
-      ownerWindow.removeEventListener("blur", onBlur)
+      disposeBlur()
     }
   }, [container, constraints])
 

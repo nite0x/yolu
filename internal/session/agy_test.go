@@ -26,6 +26,8 @@ type fakeACPClient struct {
 	replies       []map[string]any
 	notifications []string
 	events        chan acp.Message
+	promptActive  bool
+	steers        []map[string]any
 	promptGate    chan acp.PromptResult
 	replySignal   chan struct{}
 	listSessions  []acp.SessionSummary
@@ -106,8 +108,17 @@ func (f *fakeACPClient) Call(ctx context.Context, method string, params any, out
 		result = acp.SessionSetupResult{SessionID: sid}
 	case "session/prompt":
 		f.mu.Lock()
+		if f.promptActive {
+			f.steers = append(f.steers, m)
+			f.mu.Unlock()
+			result = acp.PromptResult{StopReason: "end_turn"}
+			break
+		}
+		f.promptActive = true
 		f.promptParams = m
 		f.mu.Unlock()
+		acp.RequestWritten(ctx)
+		defer func() { f.mu.Lock(); f.promptActive = false; f.mu.Unlock() }()
 		select {
 		case res := <-f.promptGate:
 			result = res
@@ -187,7 +198,9 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 		openFlags = flags
 		return fakeACP, acp.InitializeResult{AgentInfo: acp.AgentInfo{Name: "Antigravity ACP Server", Version: "1.5.12"}}, nil
 	}
-	a.openAgy = open
+	if provider == model.ProviderAgy {
+		a.openAgy = open
+	}
 	if provider == model.ProviderCursor {
 		a.openCursor = open
 		a.cursorCatalog = &acp.OptionCatalog{Models: []model.ChatModel{
@@ -207,7 +220,7 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 		}
 	}
 	code, raw := call(t, a, "GET", "/api/agents/chat-options?provider="+provider, nil)
-	if code != 200 || !strings.Contains(string(raw), `"provider":"`+provider+`"`) || !strings.Contains(string(raw), `"steer":false`) {
+	if code != 200 || !strings.Contains(string(raw), `"provider":"`+provider+`"`) || !strings.Contains(string(raw), fmt.Sprintf(`"steer":%t`, provider == model.ProviderAgy)) {
 		t.Fatalf("agy chat options failed: %d %s", code, raw)
 	}
 	endpoint := "/api/settings/conversation-defaults?provider=" + provider
@@ -328,9 +341,9 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 		t.Fatalf("expected waiting approval, got %+v", waitingState)
 	}
 
-	// Steer must be rejected for AGY
-	code, _ = call(t, a, "POST", "/api/sessions/agy-session-1/chat/steer", map[string]any{"text": "extra", "request_id": "s1", "turn_id": waitingState.TurnID})
-	if code != 400 {
+	// Pending permissions must remain intact when a supplement is attempted.
+	code, _ = call(t, a, "POST", "/api/sessions/agy-session-1/chat/steer", map[string]any{"text": "extra", "request_id": "s1", "turn_id": waitingState.TurnID, "run_id": waitingState.ID})
+	if (provider == model.ProviderAgy && code != 409) || (provider == model.ProviderCursor && code != 400) {
 		t.Fatalf("expected steer to be rejected for agy, got %d", code)
 	}
 
@@ -356,6 +369,28 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 		t.Fatalf("unexpected ACP approval reply: %+v", reply)
 	}
 
+	if provider == model.ProviderAgy {
+		path := "/api/sessions/agy-session-1/chat/steer"
+		extra := map[string]any{"text": "extra", "request_id": "s1", "run_id": "stale", "turn_id": waitingState.TurnID}
+		if code, _ := call(t, a, "POST", path, extra); code != 409 {
+			t.Fatalf("accepted stale run: %d", code)
+		}
+		extra["run_id"] = waitingState.ID
+		for i := 0; i < 2; i++ {
+			if code, raw := call(t, a, "POST", path, extra); code != 200 {
+				t.Fatalf("steer failed: %d %s", code, raw)
+			}
+		}
+		fakeACP.mu.Lock()
+		if len(fakeACP.steers) != 1 || fakeACP.steers[0]["sessionId"] != "agy-session-1" {
+			t.Fatalf("wrong steering delivery: %v", fakeACP.steers)
+		}
+		fakeACP.mu.Unlock()
+		after := run.snapshot()
+		if !after.Busy || after.ID != waitingState.ID || len(after.AcceptedInputs) != 1 || after.Entries[len(after.Entries)-1].Text != "extra" {
+			t.Fatalf("wrong state after steering: %+v", after)
+		}
+	}
 	// Complete prompt
 	fakeACP.promptGate <- acp.PromptResult{StopReason: "end_turn"}
 	deadline = time.Now().Add(3 * time.Second)
@@ -379,9 +414,12 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 	userUpdate.MessageID = ""
 	assistantUpdate.MessageID = ""
 	fakeACP.replayOnLoad = []acp.SessionUpdate{userUpdate, assistantUpdate, toolUpdate}
+	if provider == model.ProviderAgy {
+		fakeACP.replayOnLoad = append(fakeACP.replayOnLoad, acp.SessionUpdate{SessionUpdate: "user_message_chunk", MessageID: "supplement", Content: json.RawMessage(`{"type":"text","text":"extra"}`)})
+	}
 	code, raw = call(t, a, "GET", "/api/sessions/agy-session-1/history", nil)
 	var history SessionHistory
-	if code != 200 || json.Unmarshal(raw, &history) != nil || len(history.Entries) != 3 || len(doneState.Entries) != 3 || history.Session.Provider != provider {
+	if code != 200 || json.Unmarshal(raw, &history) != nil || len(history.Entries) != len(fakeACP.replayOnLoad) || len(doneState.Entries) != len(history.Entries) || history.Session.Provider != provider {
 		t.Fatalf("agy history failed: %d %s", code, raw)
 	}
 	for i, saved := range history.Entries {
@@ -471,12 +509,13 @@ func testACPProviderLifecycle(t *testing.T, provider string) {
 	if secondRun.snapshot().Status != "interrupted" {
 		t.Fatalf("expected interrupted after stop, got %+v", secondRun.snapshot())
 	}
+	userUpdate.MessageID = "next-prompt"
 	fakeACP.replayOnLoad = append(fakeACP.replayOnLoad, userUpdate)
 	code, raw = call(t, a, "GET", "/api/sessions/agy-session-1/history", nil)
-	if code != 200 || json.Unmarshal(raw, &history) != nil || len(history.Entries) != 4 {
+	if code != 200 || json.Unmarshal(raw, &history) != nil || len(history.Entries) != len(fakeACP.replayOnLoad) {
 		t.Fatalf("expected two distinct turns in AGY history: %d %s", code, raw)
 	}
-	if saved := history.Entries[3]; saved.ID != secondState.Entries[0].ID || saved.TurnID != secondState.TurnID || saved.Text != prompt {
+	if saved := history.Entries[len(history.Entries)-1]; saved.ID != secondState.Entries[0].ID || saved.TurnID != secondState.TurnID || saved.Text != prompt {
 		t.Fatalf("replayed repeated prompt differs from its live entry: %+v", saved)
 	}
 }

@@ -76,6 +76,11 @@ type SessionCapabilities struct {
 	AdditionalDirectories json.RawMessage `json:"additionalDirectories,omitempty"`
 }
 
+func (s SessionCapabilities) SupportsFork() bool {
+	var capability map[string]json.RawMessage
+	return json.Unmarshal(s.Fork, &capability) == nil && capability != nil
+}
+
 type AgentCapabilities struct {
 	LoadSession         bool                `json:"loadSession"`
 	PromptCapabilities  PromptCapabilities  `json:"promptCapabilities"`

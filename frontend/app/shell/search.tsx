@@ -67,7 +67,7 @@ function createCatalog(read: Read) {
 
   async function readConversations(environment: string, provider?: "codex" | "agy" | "cursor") {
     const path = provider ? `${sessionSearchPath}?discover=${provider}` : sessionSearchPath
-    const { sessions, error } = await read<{ sessions: Session[]; error?: string }>(path, environment)
+    const { sessions, error, discovery_pending } = await read<{ sessions: Session[]; error?: string; discovery_pending?: string }>(path, environment)
     if (!connected.includes(environment)) return
     replace(item => item.kind === "conversation" && item.environment === environment && (!provider || item.session?.provider === provider), sessions.map(session => ({
       id: session.id,
@@ -77,7 +77,7 @@ function createCatalog(read: Read) {
       detail: [session.archived ? uiText("已归档") : "", (isGeneralConversationDirectory(session.cwd) ? uiText("普通对话") : session.cwd)].filter(Boolean).join(" · "),
       session,
     })))
-    if (error) update({ discoveryIncomplete: true })
+    if (error || discovery_pending) update({ discoveryIncomplete: true })
   }
 
   function load() {

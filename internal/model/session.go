@@ -51,7 +51,7 @@ type ProviderCapabilities struct {
 
 func CapabilitiesForProvider(provider string) ProviderCapabilities {
 	if NormalizeProvider(provider) != ProviderCodex {
-		return ProviderCapabilities{ActivityEvents: true}
+		return ProviderCapabilities{Steer: NormalizeProvider(provider) == ProviderAgy, ActivityEvents: true}
 	}
 	return ProviderCapabilities{Steer: true, Fork: true, Handoff: true, RateLimits: true, Voice: true, MultipleDirectories: true, DynamicDirectoryAccess: true, NativePermissionRequests: true, ActivityEvents: true, EnforceReadOnlyDirectories: true}
 }

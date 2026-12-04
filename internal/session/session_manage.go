@@ -44,6 +44,10 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if model.NormalizeProvider(record.Provider) != model.ProviderCodex {
 			if input.Action == "fork" {
+				if record.Provider == model.ProviderAgy {
+					a.forkAgy(w, r, record, input.RequestID, input.TurnID)
+					return
+				}
 				httpx.WriteError(w, 400, "此对话暂不支持从历史分叉")
 				return
 			}
@@ -165,23 +169,10 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 			if err := forkClient.Call(forkCtx, "thread/name/set", map[string]any{"threadId": result.Thread.ID, "name": result.Thread.Name}, &struct{}{}); err != nil {
 				result.Thread.Name = ""
 			}
-			managed, err := a.Execution.Store.SessionBindingsManaged(record.ID)
+			bindings, err := a.forkBindings(record.ID, result.Thread.ID)
 			if err != nil {
 				httpx.DbError(w, err)
 				return
-			}
-			var bindings []model.SessionProjectBinding
-			if managed {
-				bindings, err = a.Execution.Store.SessionBindings(record.ID)
-				if err != nil {
-					httpx.DbError(w, err)
-					return
-				}
-				for i := range bindings {
-					bindings[i].ID = ""
-					bindings[i].SessionID = result.Thread.ID
-					bindings[i].CreatedAt, bindings[i].UpdatedAt = 0, 0
-				}
 			}
 			fork := result.Thread
 			if err := a.Execution.Store.SaveCreatedSession(context.WithoutCancel(r.Context()), key, model.Session{

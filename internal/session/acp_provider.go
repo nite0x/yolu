@@ -21,8 +21,25 @@ func (a *Service) openACP(ctx context.Context, provider string, flags ...string)
 		}
 		return a.openCursor(ctx, flags...)
 	}
-	return a.openAgy(ctx, flags...)
+	c, init, err := a.openAgy(ctx, flags...)
+	if err == nil {
+		supported := int32(1)
+		if init.AgentCapabilities.SessionCapabilities.SupportsFork() {
+			supported = 2
+		}
+		a.agyFork.Store(supported)
+	}
+	return c, init, err
 }
+func (a *Service) providerCapabilities(provider string) model.ProviderCapabilities {
+	caps := model.CapabilitiesForProvider(provider)
+	if provider == model.ProviderAgy {
+		caps.Steer = a.Execution.Remote == nil
+		caps.Fork = a.Execution.Remote == nil && a.agyFork.Load() == 2
+	}
+	return caps
+}
+
 func (a *Service) acpFlags(provider, permission string, directories []string) []string {
 	if provider == model.ProviderCursor {
 		return cursor.ACPFlagsForPermission(permission, directories)
