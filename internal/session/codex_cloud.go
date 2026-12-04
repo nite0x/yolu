@@ -53,7 +53,7 @@ func (a *Service) openCloudSession(ctx context.Context, id string) (*codexcloud.
 }
 
 func (a *Service) createCloudSession(ctx context.Context, key, fingerprint string, input CreateSessionInput, provider string) (CreationResult, error) {
-	if provider != model.ProviderCodex || input.Text == "" || len(input.Images) != 0 || input.Purpose != "" || input.Cwd != "" || input.Project != "" || input.Access != "" || len(input.Bindings) != 0 || input.AllowShared {
+	if provider != model.ProviderCodex || input.Text == "" || len(input.Images) != 0 || input.Purpose != "" || input.Cwd != "" || input.Project != "" || input.Access != "" || len(input.Bindings) != 0 {
 		return CreationResult{}, conversationFailure(400, "", "Codex Cloud 对话使用云端环境和文字消息")
 	}
 	client, err := a.cloudClient(ctx)

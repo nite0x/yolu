@@ -1,6 +1,5 @@
 import {useEffect, useId, useRef, useState, type FormEvent} from "react"
 import {ChevronDown, CircleAlert, FileDiff, Folder, FolderOpen, GitBranch, Plus, Terminal, X} from "lucide-react"
-import {MessageNotSentError} from "@assistant-ui/react"
 import {Button} from "@/shared/ui/primitives/button"
 import {Input} from "@/shared/ui/primitives/input"
 import {NativeSelect, NativeSelectOption as Option} from "@/shared/ui/primitives/native-select"
@@ -17,7 +16,7 @@ type ProjectOption = NonNullable<ChatController["options"]["overview"]>["project
 type Binding = BindingInput & {
   id: string; directory: string; project_name?: string; branch?: string; worktree_id?: string;
   status: "pending" | "configuring" | "ready" | "error" | "unsupported";
-  error?: string; warning?: string; conflicts?: {id: string; name: string; cwd: string}[];
+  error?: string; warning?: string;
   git?: {files?: ChangedFile[]; additions?: number; deletions?: number}; observed?: string[]; attributed?: string[]; activities?: Entry[];
 }
 type BindingSet = {
@@ -29,9 +28,7 @@ type BindingSet = {
 type Prompt = {
   initial?: BindingInput;
   binding?: Binding;
-  conflict?: string;
   purpose: string;
-  resolve?: (confirm: boolean) => void;
 }
 
 const recentKey = "workhub:recent-session-projects:v1"
@@ -105,13 +102,10 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
   const [scope, setScope] = useState<"all" | "changes">("all")
   const [planned, setPlanned] = useState<BindingInput[]>(() => controller.options.target?.bindings || [])
   const [createWorktree, setCreateWorktree] = useState(false)
-  const [inspection, setInspection] = useState<"available" | "occupied" | "unavailable">()
-  const [rejectedDirectory, setRejectedDirectory] = useState<{path: string; additional: boolean}>()
   const [preparing, setPreparing] = useState(false)
   const worktreeRequest = useRef<{project: string; slug: string; path?: string} | undefined>(undefined)
   const [dismissed, setDismissed] = useState("")
   const plannedRef = useRef(planned)
-  const approvalRef = useRef<Prompt | undefined>(undefined)
   const revision = useRef(0)
   const base = session ? `/api/sessions/${encodeURIComponent(session.id)}/bindings` : ""
   const assistantDraft = !session && controller.isYoluAssistant()
@@ -119,24 +113,6 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
   const projects = overview?.projects || []
   const bindings = data?.bindings || emptyBindings
   const target = {...controller.options.target}
-  const {cwd, project_id: projectID, access} = target
-  const inspectPrimary = !session && !readOnly && !assistantDraft && !controller.isCloud() && access !== "read" && !!(cwd || projectID)
-  const useSelectedDirectory = inspectPrimary && !createWorktree
-  const rejectedPrimary = rejectedDirectory && !rejectedDirectory.additional ? rejectedDirectory.path : undefined
-  const primaryOccupied = rejectedPrimary || (useSelectedDirectory && inspection === "occupied")
-  useEffect(() => {
-    setInspection(undefined)
-    if (!inspectPrimary) return
-    const abort = new AbortController()
-    void request<Binding>("/api/session-bindings/inspect?include_files=false", {
-      ...json("POST", {project_id:projectID, directory:cwd, role:"primary", access:"write", provider}), signal:abort.signal,
-    }).then(binding => {
-      if (!abort.signal.aborted) setInspection(binding.conflicts?.length ? "occupied" : "available")
-    }).catch(() => {
-      if (!abort.signal.aborted) setInspection("unavailable")
-    })
-    return () => abort.abort()
-  }, [inspectPrimary, cwd, projectID, provider, request])
   const sessionID = session?.id
   const bindingVersion = JSON.stringify(bindings.map(binding => [binding.id,binding.directory,binding.project_id,!!binding.git,binding.role]))
   useEffect(() => {
@@ -154,12 +130,6 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
     return () => document.removeEventListener("workhub:creation-add-directory", onAddDirectory)
   }, [session, assistantDraft, readOnly, busy])
 
-  useEffect(() => {
-    approvalRef.current = prompt
-    return () => { if (approvalRef.current === prompt) approvalRef.current = undefined }
-  }, [prompt])
-  /* biome-ignore lint/correctness/useExhaustiveDependencies: Resolve pending approval work when its controller owner changes or unmounts. */
-  useEffect(() => () => approvalRef.current?.resolve?.(false), [controller])
   useEffect(() => {
     if (!base) return
     const abort = new AbortController()
@@ -188,19 +158,9 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
     }
   }, [base, busy, request])
 
-  function closePrompt(confirm = false) {
-    const pending = approvalRef.current || prompt
+  function closePrompt(saved = false) {
     setPrompt(undefined)
-    approvalRef.current = undefined
-    pending?.resolve?.(confirm)
-    if (!confirm) setDismissed(controller.getSnapshot().draft)
-  }
-  function ask(input: Omit<Prompt, "resolve">) {
-    return new Promise<boolean>(resolve => {
-      const next = {...input,resolve}
-      approvalRef.current = next
-      setPrompt(next)
-    })
+    if (!saved) setDismissed(controller.getSnapshot().draft)
   }
   function updatePlanned(next: BindingInput[]) {
     plannedRef.current = next
@@ -269,7 +229,7 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
         runtimeTarget = {...target,cwd:planned.path}
       } finally {setPreparing(false)}
     }
-    let payload: SessionTarget = session ? {} : {...runtimeTarget, ...(useSelectedDirectory ? {allow_shared:true} : {}), bindings:plannedRef.current}
+    let payload: SessionTarget = session ? {} : {...runtimeTarget, bindings:plannedRef.current}
     const mentions = mentionedProjects(text, projects)
     const natural = !mentions.explicit && !busy ? namedProject(text, projects) : undefined
     const matches = natural ? [natural] : mentions.projects
@@ -311,22 +271,7 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
         for (const input of inputs) rememberProject(environment, input.project_id)
       }
     }
-    try { await controller.send(text, images, false, payload) }
-    catch (error) {
-      const {code, conflictDirectory} = error as {code?: string; conflictDirectory?: string}
-      if (code !== "directory_conflict") throw error
-      if (!session) {
-        if (!conflictDirectory) throw error
-        const key = conversationPathKey(conflictDirectory)
-        const additional = plannedRef.current.some(binding => binding.role !== "primary" && binding.access === "write" && conversationPathKey(binding.directory || "") === key)
-        setRejectedDirectory({path:conflictDirectory, additional})
-        controller.setError("")
-        throw new MessageNotSentError()
-      }
-      const approved = await ask({purpose:failure(error),conflict:data?.cwd || session.cwd})
-      if (!approved) throw error
-      await controller.send(text, images, false, {allow_shared:true})
-    }
+    await controller.send(text, images, false, payload)
   }
 
   const changedCount = bindings.filter(bindingHasChanges).length
@@ -349,9 +294,6 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
       <Button type="button" size="icon-xs" variant="ghost" disabled={busy || preparing} aria-label={uiText("移除 {0}", labelFor(binding, projects))}
         onClick={() => updatePlanned(plannedRef.current.filter(item => item !== binding))}><X aria-hidden="true" /></Button>
     </div>
-    {!session && rejectedDirectory?.additional && conversationPathKey(rejectedDirectory.path) === conversationPathKey(binding.directory || "") && <CreationDirectoryConflict
-      additionalShare={{checked:!!binding.allow_shared, disabled:busy || preparing,
-        onChange: checked => updatePlanned(plannedRef.current.map(item => item === binding ? {...item, allow_shared:checked} : item))}} />}
   </div>)
   const directoryList = <section className="session-context-strip session-dir-list" aria-label={uiText("对话项目与目录")}>
     {session ? visibleBindings.map(binding => {
@@ -361,7 +303,7 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
       const deletions = binding.git?.deletions || 0
       const fileCount = binding.git?.files?.length || 0
       const hasChanges = additions > 0 || deletions > 0 || fileCount > 0
-      const alertText = !open ? [binding.error, binding.warning, binding.conflicts?.length && uiText("共享写入目录 · {0}", binding.conflicts.map(conflict => conflict.name || conflict.id).join("、"))].filter(Boolean).join(" · ") : ""
+      const alertText = !open ? [binding.error, binding.warning].filter(Boolean).join(" · ") : ""
       return <div className="session-dir-item" key={binding.id} data-expanded={open || undefined}>
         <div className="session-dir-row-bar">
           <button type="button" className="session-context-chip session-dir-row" data-role={binding.role} data-status={binding.status}
@@ -411,7 +353,7 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
       {error && <p className="session-context-error" role="alert">{error}</p>}
     </>,
     dialog: prompt && <BindingDialog prompt={prompt} request={request} environment={environment} provider={provider} session={session?.id}
-      projects={projects} hasPrimary={!!controller.options.updateDraftBindings || !!target.project_id || !!target.cwd || [...bindings,...planned].some(binding => binding.role === "primary")} save={save} cancel={() => closePrompt()} confirm={() => closePrompt(true)} />,
+      projects={projects} hasPrimary={!!controller.options.updateDraftBindings || !!target.project_id || !!target.cwd || [...bindings,...planned].some(binding => binding.role === "primary")} save={save} cancel={() => closePrompt()} />,
     cwd: data?.cwd,
     managed: !session || !!data?.native_resume_requires_confirmation || !data && session.source === "workbench",
     composer: !readOnly && !session?.archived && <DraftProjectSuggestions controller={controller} projects={projects}
@@ -419,38 +361,15 @@ export function useSessionDirectories(controller: ChatController, session: Sessi
     preparing,
     creation: !session && !readOnly && <>
       {target.project_id && <label className="session-worktree-choice">
-        <input type="checkbox" checked={createWorktree} disabled={busy || preparing} onChange={event => {
-          setCreateWorktree(event.target.checked)
-          setRejectedDirectory(conflict => conflict?.additional ? conflict : undefined)
-        }} />
+        <input type="checkbox" checked={createWorktree} disabled={busy || preparing} onChange={event => setCreateWorktree(event.target.checked)} />
         <span>{uiText("创建新 Worktree")}</span>
       </label>}
-      {primaryOccupied ? <CreationDirectoryConflict suggestWorktree={!!target.project_id && !createWorktree}
-        path={createWorktree ? rejectedPrimary : undefined} />
-        : useSelectedDirectory && inspection !== "available" && <p role="status" className="session-creation-directory-status">
-          {inspection === "unavailable" ? uiText("暂时无法检查目录占用。") : uiText("正在检查工作目录…")}
-        </p>}
       {controller.options.updateDraftBindings && <div className="session-creation-bindings">
         <Button type="button" size="sm" variant="ghost" disabled={busy || preparing} onClick={addDirectory}><Plus aria-hidden="true" />{uiText("添加附加目录")}</Button>
         {plannedRows}
       </div>}
     </>,
   }
-}
-
-function CreationDirectoryConflict({suggestWorktree, path, additionalShare}: {
-  suggestWorktree?: boolean; path?: string;
-  additionalShare?: {checked: boolean; disabled: boolean; onChange: (checked: boolean) => void};
-}) {
-  const description = useId()
-  return <div className="session-creation-directory-conflict">
-    <p id={additionalShare ? description : undefined} role="status"><CircleAlert aria-hidden="true" /><span>
-      {path ? uiText("新 Worktree 正被其他对话使用，请选择其他目录。") : suggestWorktree ? uiText("其他对话正在使用此目录，建议新建 Worktree。") : uiText("其他对话正在使用此目录。")}
-      {path && <code>{path}</code>}
-    </span></p>
-    {additionalShare && <label className="session-share-choice"><input type="checkbox" aria-describedby={description} checked={additionalShare.checked} disabled={additionalShare.disabled}
-      onChange={event => additionalShare.onChange(event.target.checked)} />{uiText("允许共享附加目录")}</label>}
-  </div>
 }
 
 function DraftProjectSuggestions({controller, projects, excluded, dismissed, dismiss, configure}: {
@@ -491,7 +410,7 @@ function BindingDetails({binding, close, edit, remove, showFiles, openProject, o
       {binding.worktree_id && <><dt>Worktree</dt><dd><code>{binding.worktree_id}</code></dd></>}
       <dt>{uiText("访问范围")}</dt><dd>{binding.status === "ready" ? "" : uiText("请求权限 · ")}{binding.access === "read" ? uiText("只读") : uiText("可修改")}{binding.role === "primary" ? " · " + uiText("主项目") : ""}</dd>
     </dl>
-    {(binding.warning || binding.error || !!binding.conflicts?.length) && <p role="status" className="session-context-error">{[binding.warning,binding.error,binding.conflicts?.length && uiText("共享写入目录 · {0}",binding.conflicts.map(conflict => conflict.name || conflict.id).join("、"))].filter(Boolean).join(" · ")}</p>}
+    {(binding.warning || binding.error) && <p role="status" className="session-context-error">{[binding.warning,binding.error].filter(Boolean).join(" · ")}</p>}
     {binding.git ? <div className="session-binding-changes">
       <strong>{uiText("目录 Git 改动 · {0}", files.length)}</strong>
       <span>{uiText("已暂存 {0} · 未暂存 {1}", staged, unstaged)}</span>
@@ -513,9 +432,9 @@ function BindingDetails({binding, close, edit, remove, showFiles, openProject, o
   </section>
 }
 
-function BindingDialog({prompt, request, environment, provider, session, projects, hasPrimary, save, cancel, confirm}: {
+function BindingDialog({prompt, request, environment, provider, session, projects, hasPrimary, save, cancel}: {
   prompt: Prompt; request: ChatController["options"]["request"]; environment: string; provider: string; session?: string;
-  projects: ProjectOption[]; hasPrimary: boolean; save: (input:BindingInput) => Promise<void>; cancel: () => void; confirm: () => void;
+  projects: ProjectOption[]; hasPrimary: boolean; save: (input:BindingInput) => Promise<void>; cancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const formID = useId()
@@ -526,7 +445,6 @@ function BindingDialog({prompt, request, environment, provider, session, project
   const [role, setRole] = useState<BindingInput["role"]>(prompt.binding?.role || "additional")
   const [query, setQuery] = useState("")
   const [preview, setPreview] = useState<Binding>()
-  const [shared, setShared] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const recent = recentProjects(environment)
@@ -534,14 +452,13 @@ function BindingDialog({prompt, request, environment, provider, session, project
   const directories = selected ? [...new Set([selected.path,...selected.worktrees.filter(tree => !tree.missing).map(tree => tree.path),...(directory ? [directory] : [])])] : []
   const matching = projects.filter(item => item.id === project || [item.name,item.path].some(value => value.toLowerCase().includes(query.toLowerCase())))
   matching.sort((a,b) => (recent.indexOf(a.id) + 1 || 100) - (recent.indexOf(b.id) + 1 || 100) || a.name.localeCompare(b.name))
-  function invalidate() { setPreview(undefined); setShared(false); setError("") }
+  function invalidate() { setPreview(undefined); setError("") }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (prompt.conflict) { confirm(); return }
     if (busy) return
     setBusy(true); setError("")
     try {
-      const input: BindingInput = {project_id:project || undefined, directory:directory.trim() || selected?.path, access, role, allow_shared:shared}
+      const input: BindingInput = {project_id:project || undefined, directory:directory.trim() || selected?.path, access, role}
       if (preview) await save({...input,directory:preview.directory})
       else setPreview(await request<Binding>("/api/session-bindings/inspect", json("POST", {...input,session_id:session,provider})))
     } catch (error) { setError(failure(error)) }
@@ -558,83 +475,34 @@ function BindingDialog({prompt, request, environment, provider, session, project
   return <dialog ref={dialog} className="session-binding-dialog shadcn-scope" aria-labelledby={formID + "-title"}
       onCancel={event => {event.preventDefault(); if (!busy) cancel()}}>
     <form id={formID} onSubmit={event => void submit(event)}>
-      <header className="session-binding-title"><h2 id={formID + "-title"}>{prompt.conflict ? uiText("共享工作目录") : prompt.binding ? uiText("更改目录与权限") : uiText("添加项目或目录")}</h2>
+      <header className="session-binding-title"><h2 id={formID + "-title"}>{prompt.binding ? uiText("更改目录与权限") : uiText("添加项目或目录")}</h2>
         <Button type="button" variant="ghost" size="icon-sm" onClick={cancel} disabled={busy} aria-label={uiText("关闭")}><X aria-hidden="true" /></Button></header>
       <p>{prompt.purpose}</p>
-      {prompt.conflict ? <code>{prompt.conflict}</code> : <>
-        <fieldset disabled={busy}>
-          <label htmlFor={`${formID}-query`}>{uiText("搜索项目名称或路径")}<Input id={`${formID}-query`} type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-          <label htmlFor={`${formID}-project`}>{uiText("项目")}<NativeSelect id={`${formID}-project`} value={project} onChange={event => {setProject(event.target.value); setDirectory(""); invalidate()}}>
-            <Option value="">{uiText("本地目录")}</Option>{matching.map(item => <Option key={item.id} value={item.id}>{item.name}{recent.includes(item.id) ? " · " + uiText("最近使用") : ""}</Option>)}
-          </NativeSelect></label>
-          {selected ? <label htmlFor={`${formID}-directory`}>{uiText("实际目录")}<NativeSelect id={`${formID}-directory`} value={directory || selected.path} onChange={event => {setDirectory(event.target.value); invalidate()}}>
-            {directories.map(path => <Option key={path} value={path}>{path}{path === selected.path ? " · " + uiText("项目目录") : ""}</Option>)}
-          </NativeSelect></label> : <label htmlFor={`${formID}-directory`}>{uiText("实际目录")}<div className="session-binding-field-row"><Input id={`${formID}-directory`} value={directory} onChange={event => {setDirectory(event.target.value); invalidate()}} placeholder={uiText("填写绝对目录路径")} required />
-            {environment === "local" && <Button type="button" variant="outline" onClick={() => void browse()}>{uiText("选择文件夹…")}</Button>}</div></label>}
-          {(!hasPrimary || prompt.binding?.role === "primary") && <label htmlFor={`${formID}-role`}>{uiText("对话中的角色")}<NativeSelect id={`${formID}-role`} value={role} onChange={event => {setRole(event.target.value === "primary" ? "primary" : "additional"); invalidate()}}>
-            <Option value="additional">{uiText("附加目录")}</Option><Option value="primary">{uiText("主项目")}</Option>
-          </NativeSelect></label>}
-          <label htmlFor={`${formID}-access`}>{uiText("Agent 访问用途")}<NativeSelect id={`${formID}-access`} value={access} onChange={event => {setAccess(event.target.value === "write" ? "write" : "read"); invalidate()}}>
-            <Option value="read">{uiText("仅作为参考（只读）")}</Option><Option value="write">{uiText("允许修改")}</Option>
-          </NativeSelect></label>
-        </fieldset>
-        {preview && <div className="session-binding-preview" aria-live="polite">
-          <strong>{preview.project_name || labelFor(preview, projects)}</strong>
-          <code>{preview.directory}</code>
-          <span>{preview.branch ? uiText("当前分支 · {0}", preview.branch) : uiText("未读取到 Git 分支")}{preview.worktree_id ? " · Worktree" : ""}</span>
-          {(preview.warning || preview.error) && <p className="session-context-error">{preview.warning || preview.error}</p>}
-          {!!preview.conflicts?.length && <label className="session-binding-shared"><input type="checkbox" checked={shared} onChange={event => setShared(event.target.checked)} />{uiText("与 {0} 共享写入目录。独立开发可先创建 Worktree。",preview.conflicts.map(conflict => conflict.name || conflict.id).join("、"))}</label>}
-        </div>}
-      </>}
+      <fieldset disabled={busy}>
+        <label htmlFor={`${formID}-query`}>{uiText("搜索项目名称或路径")}<Input id={`${formID}-query`} type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label htmlFor={`${formID}-project`}>{uiText("项目")}<NativeSelect id={`${formID}-project`} value={project} onChange={event => {setProject(event.target.value); setDirectory(""); invalidate()}}>
+          <Option value="">{uiText("本地目录")}</Option>{matching.map(item => <Option key={item.id} value={item.id}>{item.name}{recent.includes(item.id) ? " · " + uiText("最近使用") : ""}</Option>)}
+        </NativeSelect></label>
+        {selected ? <label htmlFor={`${formID}-directory`}>{uiText("实际目录")}<NativeSelect id={`${formID}-directory`} value={directory || selected.path} onChange={event => {setDirectory(event.target.value); invalidate()}}>
+          {directories.map(path => <Option key={path} value={path}>{path}{path === selected.path ? " · " + uiText("项目目录") : ""}</Option>)}
+        </NativeSelect></label> : <label htmlFor={`${formID}-directory`}>{uiText("实际目录")}<div className="session-binding-field-row"><Input id={`${formID}-directory`} value={directory} onChange={event => {setDirectory(event.target.value); invalidate()}} placeholder={uiText("填写绝对目录路径")} required />
+          {environment === "local" && <Button type="button" variant="outline" onClick={() => void browse()}>{uiText("选择文件夹…")}</Button>}</div></label>}
+        {(!hasPrimary || prompt.binding?.role === "primary") && <label htmlFor={`${formID}-role`}>{uiText("对话中的角色")}<NativeSelect id={`${formID}-role`} value={role} onChange={event => {setRole(event.target.value === "primary" ? "primary" : "additional"); invalidate()}}>
+          <Option value="additional">{uiText("附加目录")}</Option><Option value="primary">{uiText("主项目")}</Option>
+        </NativeSelect></label>}
+        <label htmlFor={`${formID}-access`}>{uiText("Agent 访问用途")}<NativeSelect id={`${formID}-access`} value={access} onChange={event => {setAccess(event.target.value === "write" ? "write" : "read"); invalidate()}}>
+          <Option value="read">{uiText("仅作为参考（只读）")}</Option><Option value="write">{uiText("允许修改")}</Option>
+        </NativeSelect></label>
+      </fieldset>
+      {preview && <div className="session-binding-preview" aria-live="polite">
+        <strong>{preview.project_name || labelFor(preview, projects)}</strong>
+        <code>{preview.directory}</code>
+        <span>{preview.branch ? uiText("当前分支 · {0}", preview.branch) : uiText("未读取到 Git 分支")}{preview.worktree_id ? " · Worktree" : ""}</span>
+        {(preview.warning || preview.error) && <p className="session-context-error">{preview.warning || preview.error}</p>}
+      </div>}
       {error && <p role="alert" className="session-context-error">{error}</p>}
     </form>
-    {selected && !!preview?.conflicts?.length && <WorktreeSetup key={selected.id} project={selected.id} request={request} disabled={busy} onCreated={path => {setDirectory(path); invalidate()}} onReset={() => {}} />}
     <footer><Button type="button" variant="outline" onClick={cancel} disabled={busy}>{uiText("取消")}</Button>
-      <Button type="submit" form={formID} disabled={busy || preview?.status === "error" || !!preview?.conflicts?.length && !shared}>{busy ? uiText("处理中…") : prompt.conflict ? uiText("确认共享目录") : preview ? uiText("确认关联") : uiText("检查目录")}</Button></footer>
+      <Button type="submit" form={formID} disabled={busy || preview?.status === "error"}>{busy ? uiText("处理中…") : preview ? uiText("确认关联") : uiText("检查目录")}</Button></footer>
   </dialog>
-}
-
-function WorktreeSetup({project, request, disabled, directory, onCreated, onReset}: {
-  project: string; request: ChatController["options"]["request"]; disabled: boolean; directory?: string; onCreated: (path: string) => void; onReset: () => void;
-}) {
-  const formID = useId()
-  const [open, setOpen] = useState(false)
-  const [branches, setBranches] = useState<GitOverview["branches"]>([])
-  const [source, setSource] = useState("")
-  const [slug, setSlug] = useState("")
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
-  const route = `/api/projects/${encodeURIComponent(project)}`
-  async function prepare() {
-    setOpen(true); setPending(true); setError("")
-    try {
-      const overview = await request<GitOverview>(route + "/git")
-      setBranches(overview.branches)
-      setSource(overview.branches.find(branch => branch.ref === overview.master_source)?.ref || overview.branches.find(branch => branch.kind === "local")?.ref || "HEAD")
-      setSlug("session-" + crypto.randomUUID().slice(0, 8))
-    } catch (error) { setError(failure(error)) }
-    finally { setPending(false) }
-  }
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setPending(true); setError("")
-    try {
-      const result = await request<{path:string}>(route + "/worktrees",json("POST",{mode:"new",slug,branch:"codex/" + slug,source}))
-      if (!result.path) throw new Error(uiText("Worktree 已创建，但未返回执行目录。请从项目页选择它。"))
-      onCreated(result.path); setOpen(false)
-    } catch (error) { setError(failure(error)) }
-    finally { setPending(false) }
-  }
-  if (directory) return <div className="session-worktree-setup"><span>{uiText("独立 Worktree")}</span><code>{directory}</code><Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onReset}>{uiText("改用所选目录")}</Button></div>
-  return <div className="session-worktree-setup">
-    {!open ? <Button type="button" variant="outline" size="sm" onClick={() => void prepare()} disabled={disabled}><GitBranch aria-hidden="true" />{uiText("创建独立 Worktree")}</Button> :
-      <form onSubmit={event => void create(event)}>
-        <label htmlFor={`${formID}-slug`}>{uiText("新分支标识")}<Input id={`${formID}-slug`} value={slug} required maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}" onChange={event => setSlug(event.target.value)} disabled={pending} /></label>
-        <label htmlFor={`${formID}-source`}>{uiText("来源分支")}<NativeSelect id={`${formID}-source`} value={source} onChange={event => setSource(event.target.value)} disabled={pending}>
-          <Option value="HEAD">HEAD</Option>{branches.map(branch => <Option key={branch.ref} value={branch.ref}>{branch.name}</Option>)}
-        </NativeSelect></label>
-        <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>{uiText("取消")}</Button>
-        <Button type="submit" size="sm" disabled={pending || disabled || !source}>{pending ? uiText("处理中…") : uiText("创建 Worktree")}</Button>
-      </form>}
-    {error && <p role="alert" className="session-context-error">{error}</p>}
-  </div>
 }

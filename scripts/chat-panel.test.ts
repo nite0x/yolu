@@ -2162,7 +2162,7 @@ test("the creation picker retains chosen directory grants and sends them with ne
     await until(() => dialog.querySelector(".session-binding-preview"));
     dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await until(() => document.querySelector(".session-creation-bindings .session-dir-item"));
-    const selected = {project_id:backend.id,directory:backend.path,access:"write",role:"additional",allow_shared:false};
+    const selected = {project_id:backend.id,directory:backend.path,access:"write",role:"additional"};
     assert.deepEqual(changes, [[selected]]);
     h.type(`@${project.name} @${backend.name} @${service.name}`);
     await tick();
@@ -2197,22 +2197,17 @@ test("a natural-language project reference is included in the first send", async
   } finally {h.dispose();}
 });
 
-test("a conflicting binding can create an independent worktree and confirm its access separately", async () => {
+test("a writable binding can be confirmed without shared-directory approval", async () => {
   const backend = {id:"backend",name:"yolu-web",path:"/repos/backend",worktrees:[]};
-  const worktree = "/repos/worktrees/session";
-  const inspections: string[] = [];
-  const writes: {directory:string; allow_shared:boolean}[] = [];
+  const writes: {directory:string; allow_shared?:boolean}[] = [];
   const h = mount(true, [], {
     overview:{projects:[backend]},
     async request(path, init) {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       if (path === "/api/session-bindings/inspect") {
-        inspections.push(body.directory);
-        const conflicts = body.directory === backend.path ? [{id:"active",name:"Active",cwd:backend.path}] : [];
-        return {directory:body.directory,access:body.access,status:"pending",conflicts} as any;
+        // Older backend metadata must not reintroduce the sharing gate.
+        return {directory:body.directory,access:body.access,status:"pending",conflicts:[{id:"active",name:"Active",cwd:backend.path}]} as any;
       }
-      if (path === "/api/projects/backend/git") return {branches:[{kind:"local",ref:"refs/heads/main",name:"main"}]} as any;
-      if (path === "/api/projects/backend/worktrees") return {path:worktree} as any;
       if (path.endsWith("/bindings")) {
         if (init?.method === "POST") writes.push(body);
         return {bindings:[]} as any;
@@ -2235,25 +2230,14 @@ test("a conflicting binding can create an independent worktree and confirm its a
     access.dispatchEvent(new h.w.Event("change",{bubbles:true}));
     const confirm = dialog.querySelector<HTMLButtonElement>("footer button[type=submit]")!;
     confirm.click();
-    const setup = () => dialog.querySelector<HTMLButtonElement>(".session-worktree-setup button");
-    await until(setup);
-    assert.equal(confirm.disabled, true);
-    setup()!.click();
-    const create = () => dialog.querySelector<HTMLButtonElement>(".session-worktree-setup button[type=submit]:enabled");
-    await until(create);
-    assert.equal(dialog.querySelector("form form"), null);
-    create()!.click();
-    await until(() => !setup() && !confirm.disabled);
-    assert.deepEqual(inspections, [backend.path]);
+    await until(() => dialog.querySelector(".session-binding-preview") && !confirm.disabled);
+    assert.equal(dialog.querySelector('input[type="checkbox"]'), null);
     assert.deepEqual(writes, []);
     confirm.click();
-    await until(() => dialog.querySelector(".session-binding-preview")?.textContent?.includes(worktree) && !confirm.disabled);
-    assert.equal(inspections.length, 2);
-    assert.equal(inspections[1], worktree);
-    confirm.click();
     await until(() => writes.length === 1);
-    assert.equal(writes[0].directory, worktree);
-    assert.equal(writes[0].allow_shared, false);
+    assert.equal(writes[0].directory, backend.path);
+    assert.equal(writes[0].allow_shared, undefined);
+    await until(() => !document.querySelector(".session-binding-dialog"));
   } finally {h.dispose();}
 });
 

@@ -21,24 +21,17 @@ import (
 
 type bindingInput = apitypes.DirectoryBindingInput
 
-type directoryConflict struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Cwd  string `json:"cwd"`
-}
-
 type bindingView struct {
 	MainDirectory string `json:"main_directory,omitempty"`
 	model.SessionProjectBinding
-	ProjectName string              `json:"project_name,omitempty"`
-	WorktreeID  string              `json:"worktree_id,omitempty"`
-	Worktree    *model.Worktree     `json:"worktree,omitempty"`
-	Conflicts   []directoryConflict `json:"conflicts,omitempty"`
-	Git         *bindingGit         `json:"git,omitempty"`
-	Warning     string              `json:"warning,omitempty"`
-	Observed    []string            `json:"observed,omitempty"`
-	Attributed  []string            `json:"attributed,omitempty"`
-	Activities  []HistoryEntry      `json:"activities,omitempty"`
+	ProjectName string          `json:"project_name,omitempty"`
+	WorktreeID  string          `json:"worktree_id,omitempty"`
+	Worktree    *model.Worktree `json:"worktree,omitempty"`
+	Git         *bindingGit     `json:"git,omitempty"`
+	Warning     string          `json:"warning,omitempty"`
+	Observed    []string        `json:"observed,omitempty"`
+	Attributed  []string        `json:"attributed,omitempty"`
+	Activities  []HistoryEntry  `json:"activities,omitempty"`
 }
 
 type bindingGit struct {
@@ -268,11 +261,10 @@ func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key
 			access = model.SessionBindingWrite
 		}
 		requested = append([]bindingInput{{
-			ProjectID: target.ProjectID, Directory: target.Cwd, Access: access, Role: model.SessionBindingPrimary, AllowShared: target.AllowShared,
+			ProjectID: target.ProjectID, Directory: target.Cwd, Access: access, Role: model.SessionBindingPrimary,
 		}}, requested...)
 	}
 	dirs := []string{}
-	allowedShared := []string{}
 	for _, input := range requested {
 		v, err := a.inspectBinding(ctx, input, false)
 		if err != nil {
@@ -282,9 +274,6 @@ func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key
 			out.plan.Cwd = v.Directory
 		} else {
 			dirs = append(dirs, v.Directory)
-		}
-		if input.AllowShared {
-			allowedShared = append(allowedShared, v.Directory)
 		}
 		out.bindings = append(out.bindings, v.SessionProjectBinding)
 	}
@@ -301,7 +290,6 @@ func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key
 	out.plan.AdditionalDirectories = dirs
 	out.plan.Bindings = out.bindings
 	out.plan.ManagedBindings = true
-	out.plan.SharedDirectories = allowedShared
 	out.plan.Title = "Codex"
 	if model.IsACPProvider(model.NormalizeProvider(target.Provider)) {
 		out.plan.Title = model.ProviderName(target.Provider)
@@ -311,8 +299,8 @@ func (a *Service) resolveCreation(ctx context.Context, target SessionTarget, key
 
 // savedSessionPlan revalidates every grant on every run. The provider's original
 // cwd is metadata and may lag an explicit context switch until the next turn.
-func (a *Service) savedSessionPlan(ctx context.Context, record model.Session, allowShared bool) (model.LaunchPlan, error) {
-	plan := model.LaunchPlan{Cwd: record.Cwd, AdditionalDirectories: []string{}, Permission: record.Permission, AllowShared: allowShared, YoluAssistant: record.YoluAssistant}
+func (a *Service) savedSessionPlan(ctx context.Context, record model.Session) (model.LaunchPlan, error) {
+	plan := model.LaunchPlan{Cwd: record.Cwd, AdditionalDirectories: []string{}, Permission: record.Permission, YoluAssistant: record.YoluAssistant}
 	var err error
 	plan.ManagedBindings, err = a.Execution.Store.SessionBindingsManaged(record.ID)
 	if err != nil {
@@ -423,9 +411,6 @@ func (a *Service) InspectBindingHandler(w http.ResponseWriter, r *http.Request) 
 		writeBindingError(w, err)
 		return
 	}
-	if v.Access == model.SessionBindingWrite {
-		v.Conflicts = a.directoryConflicts(v.Directory, input.SessionID)
-	}
 	httpx.WriteJSON(w, 200, v)
 }
 
@@ -459,9 +444,6 @@ func (a *Service) writeSessionBindings(w http.ResponseWriter, r *http.Request, r
 		} else {
 			if binding.Branch != "" && binding.Branch != v.Branch {
 				v.Warning = "当前分支已从 " + binding.Branch + " 变化。"
-			}
-			if v.Access == model.SessionBindingWrite {
-				v.Conflicts = a.directoryConflicts(v.Directory, record.ID)
 			}
 			a.decorateBindingRuntime(ctx, record, &v)
 		}
@@ -592,21 +574,11 @@ func (a *Service) ChangeDirectoryBinding(ctx context.Context, id, bindingID stri
 		return record, conversationFailure(409, "directory_changing", err.Error())
 	}
 	defer releaseCheckout()
-	a.directoryStarts.Lock()
-	conflicts := []directoryConflict{}
-	if v.Access == model.SessionBindingWrite {
-		conflicts = a.directoryConflictsLocked(v.Directory, record.ID)
-	}
-	if len(conflicts) != 0 && !input.AllowShared {
-		a.directoryStarts.Unlock()
-		return record, directoryConflictFailure(&directoryWriteConflict{Directory: v.Directory, Conflicts: conflicts})
-	}
 	if !managed {
 		err = a.Execution.Store.InsertSessionBindings(id, append(bindings, v.SessionProjectBinding))
 	} else {
 		_, err = a.Execution.Store.BindSessionDirectory(v.SessionProjectBinding)
 	}
-	a.directoryStarts.Unlock()
 	if err != nil {
 		return record, bindingFailure(err)
 	}

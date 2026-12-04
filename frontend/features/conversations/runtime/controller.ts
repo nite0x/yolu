@@ -172,14 +172,14 @@ export class ChatController {
   canSend = () => !this.options.readOnly && !this.snapshot.session?.archived && (!!this.snapshot.session || (this.snapshot.cloudEnvironment === undefined ? !this.snapshot.optionsLoading || this.optionsReadyFor === this.snapshot.provider : !!this.snapshot.cloudEnvironment));
   resume = async () => {
     if (!this.snapshot.session) return;
-    const flags: {native_permissions?:boolean; allow_shared?:boolean} = {};
+    const flags: {native_permissions?:boolean} = {};
     for (;;) {
       try {
         await this.options.request(`${this.base()}/resume`, {method: "POST",body:JSON.stringify(flags)});
         return;
       } catch (error) {
         const {code,message} = error as {code?:string;message:string};
-        const flag = code === "native_permissions_confirmation" ? "native_permissions" : code === "directory_conflict" ? "allow_shared" : undefined;
+        const flag = code === "native_permissions_confirmation" ? "native_permissions" : undefined;
         if (!flag || flags[flag] || typeof window === "undefined") { this.update({error:message}); return; }
         if (!window.confirm(message)) return;
         flags[flag] = true;
@@ -414,12 +414,12 @@ export class ChatController {
     if (before.submitting || (steering && (!before.capabilities.steer || !before.chat.turn_id || !["running","waiting"].includes(before.chat.status))) || before.chat.blocked || !this.canSend()) throw new Error(uiText("当前暂不能发送，草稿已保留，请稍后重试"));
     try { validateImages(images); }
     catch (error) { this.update({error: (error as Error).message}); throw error; }
-    const target: SessionTarget = before.session ? {allow_shared:update.allow_shared}
+    const target: SessionTarget = before.session ? {}
       : before.cloudEnvironment !== undefined ? {cloud_environment:before.cloudEnvironment} : {...this.options.target, ...update};
     const settings = this.isCloud() ? {} : before.settings;
     const createProvider: AgentProvider | undefined = !before.session && !this.isCloud() && before.provider !== "codex" ? before.provider : undefined;
     const samePending = this.pending?.text === messageText && this.pending.project_id === target.project_id && this.pending.cwd === target.cwd && this.pending.cloud_environment === target.cloud_environment && this.pending.yolu_assistant === target.yolu_assistant
-      && this.pending.provider === createProvider && this.pending.access === target.access && this.pending.allow_shared === target.allow_shared
+      && this.pending.provider === createProvider && this.pending.access === target.access
       && JSON.stringify(this.pending.bindings) === JSON.stringify(target.bindings)
       && (this.pending.images || []).length === images.length
       && images.every((image, i) => image === this.pending?.images?.[i])
@@ -444,7 +444,7 @@ export class ChatController {
         const session = {...result.session, provider: result.session.provider || createdProvider};
         this.update({session, provider: createdProvider, capabilities: defaultCapabilities(createdProvider, isCloudSession(session))}); this.options.created(session); chat = result.chat;
       } else {
-        chat = await this.options.request<ChatState>(`${this.base()}/chat`, {method: "POST", body: JSON.stringify({text: messageText, ...(images.length ? {images} : {}), request_id: pending.request_id, ...(target.allow_shared ? {allow_shared: true} : {}), ...(Object.keys(settings).length ? {settings} : {})})});
+        chat = await this.options.request<ChatState>(`${this.base()}/chat`, {method: "POST", body: JSON.stringify({text: messageText, ...(images.length ? {images} : {}), request_id: pending.request_id, ...(Object.keys(settings).length ? {settings} : {})})});
       }
       this.settleAttachments(attachments);
       this.pending = undefined; if (!steering) this.submitted = {id: chat.id, text, attachments}; this.apply(chat); this.draftChanged();

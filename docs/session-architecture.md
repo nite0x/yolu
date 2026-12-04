@@ -92,16 +92,17 @@ The ordering for Git mutations is the Git activity gate, repository lock, and
 the applicable checkout claim or cleanup gates. Destructive operations obtain
 the embedded terminal gate before the session cleanup gate. Session operations
 take the cleanup gate and their control key before directory admission and the
-runtime registry. A short directory start mutex serializes write conflict
-checks with publication of bindings or reservations. Registry scans acquire a
-run mutex only after acquiring the registry mutex. Provider validation and file
-snapshots for directory approvals run outside the registry and directory start
-mutexes. Approval rechecks the run and approval IDs before committing a reply.
+runtime registry. Registry scans acquire a run mutex only after acquiring the
+registry mutex. Provider validation and file snapshots for directory approvals
+run outside the registry mutex. Approval rechecks the run and approval IDs
+before committing a reply.
 
-Write conflicts between overlapping active turns are checked against effective
-directories. Users can explicitly confirm sharing or create an independent
-checkout. Confirming shared writes leaves checkout admission protection in
-effect.
+Independent conversations can run in identical or overlapping directories
+without an occupancy check or sharing confirmation. Directory admission still
+prevents starts and binding changes during Git checkout mutations. Agent access
+requests retain the ordinary directory permission approval. The legacy
+`allow_shared` request fields are accepted for compatibility and have no effect
+on conversation directory admission.
 
 The runtime tracks provider workers until cleanup completes, including workers
 whose prediction is cancelled by a later turn. A Codex stop received during an
@@ -158,7 +159,7 @@ Requests use the existing local authentication, CSRF protection and optional `X-
 | `POST /api/sessions/{session}/bindings` | Confirm an additional project or directory |
 | `PUT /api/sessions/{session}/bindings/{binding}` | Update access, role or the selected worktree |
 | `DELETE /api/sessions/{session}/bindings/{binding}` | Remove a directory association |
-| `POST /api/session-bindings/inspect` | Validate a candidate directory and surface conflicts before confirmation |
+| `POST /api/session-bindings/inspect` | Validate a candidate directory and access before confirmation |
 | `GET /api/sessions/{session}/history` | Page through stored provider messages |
 | `GET` / `POST /api/sessions/{session}/chat` | Read runtime state or send a turn |
 | `POST /api/projects/{id}/worktrees` | Prepare a new or existing branch in a separate worktree |

@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"worktree-hub/internal/httpx"
-	"worktree-hub/internal/model"
 )
 
 func (a *Service) ChatApprovalHandler(w http.ResponseWriter, r *http.Request) {
@@ -55,11 +54,6 @@ func (a *Service) ApproveTurn(ctx context.Context, session string, input TurnApp
 			return ChatState{}, conversationFailure(409, "directory_changing", err.Error())
 		}
 		defer releaseCheckout()
-		a.directoryStarts.Lock()
-		defer a.directoryStarts.Unlock()
-		if grant.binding.Access == model.SessionBindingWrite && choice.ID != "accept_shared" && len(a.directoryConflictsLocked(grant.binding.Directory, session)) != 0 {
-			return ChatState{}, conversationFailure(400, "", "有其他 Agent 开始修改此目录，请拒绝此请求并选择独立 Worktree 或重新确认共享目录")
-		}
 	}
 
 	// Completion and stop can win while validating a directory or a form.

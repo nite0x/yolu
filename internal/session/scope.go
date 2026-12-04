@@ -174,12 +174,11 @@ func (a *Service) resolveSession(ctx context.Context, id string) (model.Session,
 
 // SessionTarget selects the execution directory and the initial associations.
 type SessionTarget struct {
-	ProjectID   string
-	Cwd         string
-	Access      string
-	AllowShared bool
-	Bindings    []bindingInput
-	Provider    string
+	ProjectID string
+	Cwd       string
+	Access    string
+	Bindings  []bindingInput
+	Provider  string
 }
 
 type executionContext struct {

@@ -107,7 +107,6 @@ func (a *Service) startCodexSession(startup context.Context, key, fingerprint st
 	}
 	run := &ChatRun{session: s.ID, cwd: s.Cwd, connection: c, cancel: cancel, finished: make(chan struct{}), state: ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}}}
 	run.settings = input.Settings
-	run.writeRoots = writableRoots(plan)
 	run.directoryRoots = uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...))
 	run.managedBindings = plan.ManagedBindings
 	plan.Permission = input.Settings.Permission

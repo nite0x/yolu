@@ -379,7 +379,7 @@ test("Cloud creation sends the selected environment without the local worktree o
   assert.equal(c.getSnapshot().draft,"Cloud smoke test");
   assert.equal(c.getSnapshot().cloudEnvironment,undefined);
   c.selectDraftExecution("cloud");
-  await c.send("Cloud smoke test", [], true, {cwd:"/repo/new-worktree",access:"write",allow_shared:true});
+  await c.send("Cloud smoke test", [], true, {cwd:"/repo/new-worktree",access:"write"});
   assert.equal(requests[0].path,"/api/sessions/new");
   assert.equal(requests[0].body.cloud_environment,"cloud-config-apix");
   for (const field of ["cwd","project_id","access","allow_shared","bindings","provider"]) assert.equal(requests[0].body[field],undefined);

@@ -5,30 +5,17 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	"worktree-hub/internal/apitypes"
 	"worktree-hub/internal/execution"
-	"worktree-hub/internal/httpx"
 	"worktree-hub/internal/model"
 	"worktree-hub/internal/platform"
 	"worktree-hub/internal/project"
 )
-
-type directoryReservation struct {
-	session string
-	dirs    []string
-}
-
-type directoryWriteConflict struct {
-	Directory string
-	Conflicts []directoryConflict
-}
 
 type configuredDirectory struct {
 	id        string
@@ -68,130 +55,18 @@ func writableRoots(plan model.LaunchPlan) []string {
 	return dirs
 }
 
-func (a *Service) directoryConflicts(path, own string) []directoryConflict {
-	a.directoryStarts.Lock()
-	defer a.directoryStarts.Unlock()
-	return a.directoryConflictsLocked(path, own)
-}
-
-func (a *Service) directoryConflictsLocked(path, own string) []directoryConflict {
-	items := []directoryConflict{}
-	seen := map[string]bool{}
-	add := func(id, name string, roots []string) {
-		if id == own || seen[id] {
-			return
-		}
-		for _, root := range roots {
-			if sameOrNested(root, path) {
-				seen[id] = true
-				items = append(items, directoryConflict{ID: id, Name: name, Cwd: root})
-				break
-			}
-		}
-	}
-	for id, next := range a.directoryReservations {
-		if next.session != own || own == "" {
-			add(id, "正在启动的对话", next.dirs)
-		}
-	}
-	a.chatMu.Lock()
-	for id, run := range a.chats {
-		if id == own {
-			continue
-		}
-		run.mu.Lock()
-		if run.state.Busy {
-			roots := run.writeRoots
-			if roots == nil {
-				roots = []string{run.cwd}
-			}
-			add(id, run.state.SessionName, roots)
-		}
-		run.mu.Unlock()
-	}
-	a.chatMu.Unlock()
-	a.bridgeMu.Lock()
-	for _, b := range a.bridges {
-		b.mu.Lock()
-		if !b.revoked {
-			id := b.session
-			if id == "" {
-				id = b.socket
-			}
-			add(id, "Codex 终端", append([]string{b.cwd}, b.additionalDirectories...))
-		}
-		b.mu.Unlock()
-	}
-	a.bridgeMu.Unlock()
-	// Native discovery carries actual provider-reported active states from
-	// the visible session catalog. Expired metadata cannot block a new run.
-	a.catalogMu.Lock()
-	for _, entry := range a.catalogs {
-		select {
-		case <-entry.done:
-			if time.Since(entry.updated) < 10*time.Second {
-				for _, s := range entry.found {
-					if s.Status.Type == "active" {
-						add(s.ID, sessionName(s), []string{s.Cwd})
-					}
-				}
-			}
-		default:
-		}
-	}
-	a.catalogMu.Unlock()
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	return items
-}
-
-func (a *Service) reserveDirectories(id, session string, plan model.LaunchPlan) (func(), error) {
+// reserveDirectories keeps Git checkout mutations from racing with execution.
+// Independent conversations may use the same directory concurrently.
+func (a *Service) reserveDirectories(plan model.LaunchPlan) (func(), error) {
 	paths := append([]string{plan.Cwd}, plan.AdditionalDirectories...)
 	for _, binding := range plan.Bindings {
 		paths = append(paths, binding.Directory)
 	}
-	releaseCheckout, err := a.Execution.Directories.UseDirectories(paths...)
+	release, err := a.Execution.Directories.UseDirectories(paths...)
 	if err != nil {
 		return nil, conversationFailure(409, "directory_changing", err.Error())
 	}
-	a.directoryStarts.Lock()
-	defer a.directoryStarts.Unlock()
-	roots := writableRoots(plan)
-	if !plan.AllowShared {
-		for _, root := range roots {
-			shared := false
-			for _, path := range plan.SharedDirectories {
-				shared = shared || platform.SameWorkspacePath(path, root)
-			}
-			if !shared {
-				if conflicts := a.directoryConflictsLocked(root, session); len(conflicts) > 0 {
-					releaseCheckout()
-					return nil, directoryConflictFailure(&directoryWriteConflict{Directory: root, Conflicts: conflicts})
-				}
-			}
-		}
-	}
-	if a.directoryReservations == nil {
-		a.directoryReservations = map[string]directoryReservation{}
-	}
-	a.directoryReservations[id] = directoryReservation{session: session, dirs: roots}
-	return func() {
-		a.directoryStarts.Lock()
-		delete(a.directoryReservations, id)
-		a.directoryStarts.Unlock()
-		releaseCheckout()
-	}, nil
-}
-
-const directoryConflictMessage = "另一个 Agent 正在修改重叠的目录。请创建独立 Worktree，或确认共享当前目录。"
-
-func writeBindingConflict(w http.ResponseWriter, conflict *directoryWriteConflict) {
-	httpx.WriteJSON(w, http.StatusConflict, struct {
-		apitypes.APIErrorResponse
-		Conflicts []directoryConflict `json:"conflicts"`
-	}{
-		APIErrorResponse: apitypes.APIErrorResponse{Error: directoryConflictMessage, Code: "directory_conflict", ConflictDirectory: conflict.Directory, RequestID: w.Header().Get("X-Request-ID")},
-		Conflicts:        conflict.Conflicts,
-	})
+	return release, nil
 }
 
 func collectDirectorySnapshot(ctx context.Context, dir string) fileSnapshot {

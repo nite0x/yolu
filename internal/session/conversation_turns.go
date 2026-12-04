@@ -19,7 +19,7 @@ type StartTurnInput struct {
 	RequestID   string       `json:"request_id"`
 	Images      []string     `json:"images"`
 	Settings    TurnSettings `json:"settings"`
-	AllowShared bool         `json:"allow_shared"`
+	AllowShared bool         `json:"allow_shared"` // Deprecated: accepted for compatibility; directories may be shared.
 }
 
 type turnPrompt struct {
@@ -110,14 +110,14 @@ func (a *Service) StartTurn(ctx context.Context, session string, input StartTurn
 		return state, http.StatusAccepted, err
 	}
 	planCtx := execution.WithClient(ctx, a.Execution.Remote)
-	plan, err := a.savedSessionPlan(planCtx, record, input.AllowShared)
+	plan, err := a.savedSessionPlan(planCtx, record)
 	if err != nil {
 		return ChatState{}, 0, conversationFailure(409, "", err.Error())
 	}
 	if err := validateProviderBindings(record.Provider, plan); err != nil {
 		return ChatState{}, 0, conversationFailure(409, "", err.Error())
 	}
-	releaseDirectories, err := a.reserveDirectories("session:"+record.ID, record.ID, plan)
+	releaseDirectories, err := a.reserveDirectories(plan)
 	if err != nil {
 		return ChatState{}, 0, err
 	}
@@ -125,7 +125,6 @@ func (a *Service) StartTurn(ctx context.Context, session string, input StartTurn
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &ChatRun{provider: model.NormalizeProvider(record.Provider), session: record.ID, cwd: plan.Cwd, cancel: cancel, finished: make(chan struct{}), state: ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}}}
 	run.settings = input.Settings
-	run.writeRoots = writableRoots(plan)
 	run.directoryRoots = uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...))
 	run.managedBindings = plan.ManagedBindings
 	if !plan.ManagedBindings || model.IsACPProvider(run.provider) {

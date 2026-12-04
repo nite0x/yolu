@@ -50,7 +50,7 @@ document.addEventListener('click', async event => {
       const result = await api(path, {environment,method:'POST',body:JSON.stringify(flags)});
       toast(result.message); return;
     } catch (error) {
-      const flag = error.code === 'native_permissions_confirmation' ? 'native_permissions' : error.code === 'directory_conflict' ? 'allow_shared' : '';
+      const flag = error.code === 'native_permissions_confirmation' ? 'native_permissions' : '';
       if (!flag || flags[flag]) { if (error.command) showCommand(error.command); toast(error.message,true); return; }
       if (!confirm(error.message)) return;
       flags[flag] = true;

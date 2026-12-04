@@ -189,12 +189,12 @@ func (a *Service) AsyncQuestionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var plan model.LaunchPlan
 	if !current.Busy && input.Decision != "decline" {
-		plan, err = a.savedSessionPlan(execution.WithClient(r.Context(), a.Execution.Remote), record, false)
+		plan, err = a.savedSessionPlan(execution.WithClient(r.Context(), a.Execution.Remote), record)
 		if err != nil {
 			httpx.WriteError(w, 409, err.Error())
 			return
 		}
-		release, err := a.reserveDirectories("answer:"+record.ID, record.ID, plan)
+		release, err := a.reserveDirectories(plan)
 		if err != nil {
 			writeConversationError(w, err)
 			return
@@ -230,7 +230,7 @@ func (a *Service) AsyncQuestionHandler(w http.ResponseWriter, r *http.Request) {
 		a.asyncAnswersChanged(record.ID)
 	} else {
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &ChatRun{session: record.ID, cwd: plan.Cwd, writeRoots: writableRoots(plan), directoryRoots: uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...)), managedBindings: plan.ManagedBindings, cancel: cancel, finished: make(chan struct{}), asyncRequest: requestID, started: make(chan struct{}), state: ChatState{ID: requestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}}}
+		run := &ChatRun{session: record.ID, cwd: plan.Cwd, directoryRoots: uniqueDirectories(append([]string{plan.Cwd}, plan.AdditionalDirectories...)), managedBindings: plan.ManagedBindings, cancel: cancel, finished: make(chan struct{}), asyncRequest: requestID, started: make(chan struct{}), state: ChatState{ID: requestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}}}
 		if err := a.publishRun(run); err != nil {
 			cancel()
 			writeRunAdmissionError(w, err)

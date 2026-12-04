@@ -89,7 +89,6 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 		settings:   input.Settings,
 		state:      ChatState{ID: input.RequestID, Status: "starting", Busy: true, Entries: []HistoryEntry{}, Approvals: []ChatApproval{}},
 	}
-	run.writeRoots = writableRoots(plan)
 	run.state.Notice = a.unsupportedInstructionsNotice(ctx)
 	if err := a.publishRun(run); err != nil {
 		return nil, 503, err

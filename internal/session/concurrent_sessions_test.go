@@ -9,6 +9,7 @@ import (
 
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/execution"
+	"worktree-hub/internal/model"
 )
 
 func awaitSessionRun(t *testing.T, a *App, id string, condition func(ChatState) bool) ChatState {
@@ -46,10 +47,6 @@ func TestIndependentConversationsRunInSameDirectory(t *testing.T) {
 			endpoint := "/api/sessions/second/chat"
 			if createNew {
 				input := map[string]any{"text": "parallel work", "project_id": q.ProjectID, "cwd": cwd, "request_id": "second-create"}
-				if code, raw := call(t, a, "POST", "/api/sessions/new", input); code != 409 || !strings.Contains(string(raw), "directory_conflict") {
-					t.Fatalf("shared directory not reported: %d %s", code, raw)
-				}
-				input["allow_shared"] = true
 				code, raw := call(t, a, "POST", "/api/sessions/new", input)
 				if code != 202 {
 					t.Fatalf("new conversation blocked: %d %s", code, raw)
@@ -66,10 +63,6 @@ func TestIndependentConversationsRunInSameDirectory(t *testing.T) {
 					t.Fatal(err)
 				}
 				input := map[string]any{"text": "parallel work", "request_id": "second-start"}
-				if code, raw := call(t, a, "POST", endpoint, input); code != 409 || !strings.Contains(string(raw), "directory_conflict") {
-					t.Fatalf("shared directory not reported: %d %s", code, raw)
-				}
-				input["allow_shared"] = true
 				if code, raw := call(t, a, "POST", endpoint, input); code != 202 {
 					t.Fatalf("existing conversation blocked: %d %s", code, raw)
 				}
@@ -106,6 +99,49 @@ func TestTerminalOwnershipIsScopedToConversation(t *testing.T) {
 	}
 	if err := a.AppTerminalConflict("session", t.TempDir()); !execution.IsSessionConflict(err) || !strings.Contains(err.Error(), "保有此对话") {
 		t.Fatalf("same conversation lost terminal ownership: %v", err)
+	}
+}
+
+func TestDirectoryBindingsAllowAnotherActiveConversation(t *testing.T) {
+	a, q, _, endpoint := chatFixture(t)
+	startFakeChat(t, a, endpoint)
+	if err := a.SaveSession(codex.Session{ID: "second", Cwd: t.TempDir()}, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{"project_id": q.ProjectID, "directory": q.Path, "access": "write", "role": "primary"}
+	if code, raw := call(t, a, "POST", "/api/session-bindings/inspect", input); code != 200 || strings.Contains(string(raw), `"conflicts"`) {
+		t.Fatalf("active directory inspection: %d %s", code, raw)
+	}
+	if code, raw := call(t, a, "POST", "/api/sessions/second/bindings", input); code != 200 {
+		t.Fatalf("active directory binding: %d %s", code, raw)
+	}
+	bindings := getBindings(t, a, "second")
+	if len(bindings) != 1 || bindings[0].Directory != q.Path || bindings[0].Access != "write" {
+		t.Fatalf("shared binding was not saved: %+v", bindings)
+	}
+	if code, raw := call(t, a, "PUT", "/api/sessions/second/bindings/"+bindings[0].ID, input); code != 200 {
+		t.Fatalf("active directory binding update: %d %s", code, raw)
+	}
+	if !a.ChatBusy("session") {
+		t.Fatal("binding another conversation stopped the active turn")
+	}
+}
+
+func TestTerminalResumeAllowsAnotherActiveConversation(t *testing.T) {
+	a, q, _, endpoint := chatFixture(t)
+	startFakeChat(t, a, endpoint)
+	a.Execution.ReadOnlySessions = true
+	if err := a.SaveSession(codex.Session{ID: "second", Cwd: q.Path}, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	fakeSessions(a, map[string]codex.Session{"second": {ID: "second", Cwd: q.Path}})
+	var plan model.LaunchPlan
+	a.Execution.Launch = func(p model.LaunchPlan, _ func()) error { plan = p; return nil }
+	if code, raw := call(t, a, "POST", "/api/sessions/second/resume", nil); code != 200 {
+		t.Fatalf("independent terminal resume: %d %s", code, raw)
+	}
+	if plan.Cwd != q.Path || !a.ChatBusy("session") {
+		t.Fatalf("terminal changed the active conversation: %+v", plan)
 	}
 }
 

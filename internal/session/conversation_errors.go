@@ -8,10 +8,9 @@ import (
 )
 
 type conversationError struct {
-	status   int
-	code     string
-	cause    error
-	conflict *directoryWriteConflict
+	status int
+	code   string
+	cause  error
 }
 
 func (e *conversationError) Error() string { return e.cause.Error() }
@@ -22,10 +21,6 @@ func conversationFailure(status int, code, message string) error {
 func conversationStorageFailure(err error) error {
 	return &conversationError{status: 500, code: "storage_error", cause: err}
 }
-func directoryConflictFailure(conflict *directoryWriteConflict) error {
-	return &conversationError{status: 409, code: "directory_conflict", cause: errors.New(directoryConflictMessage), conflict: conflict}
-}
-
 func runAdmissionFailure(err error) error {
 	if errors.Is(err, errChatClosing) {
 		return conversationFailure(503, "shutting_down", err.Error())
@@ -42,8 +37,6 @@ func writeConversationError(w http.ResponseWriter, err error) {
 	switch {
 	case !errors.As(err, &failure):
 		httpx.DbError(w, err)
-	case failure.conflict != nil:
-		writeBindingConflict(w, failure.conflict)
 	case failure.status == 500:
 		httpx.DbError(w, failure.cause)
 	default:

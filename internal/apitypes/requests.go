@@ -24,7 +24,7 @@ type DirectoryBindingInput struct {
 	Directory   string `json:"directory,omitempty"`
 	Role        string `json:"role,omitempty"`
 	Access      string `json:"access,omitempty"`
-	AllowShared bool   `json:"allow_shared,omitempty"`
+	AllowShared bool   `json:"allow_shared,omitempty"` // Deprecated: accepted for compatibility; directories may be shared.
 }
 
 type CreateSessionInput struct {
@@ -41,7 +41,7 @@ type CreateSessionInput struct {
 	Settings         TurnSettings            `json:"settings"`
 	Bindings         []DirectoryBindingInput `json:"bindings,omitempty"`
 	Access           string                  `json:"access,omitempty"`
-	AllowShared      bool                    `json:"allow_shared,omitempty"`
+	AllowShared      bool                    `json:"allow_shared,omitempty"` // Deprecated: accepted for compatibility; directories may be shared.
 }
 
 func (s TurnSettings) Validate() error {

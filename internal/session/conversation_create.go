@@ -93,7 +93,7 @@ func (a *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	ctx = execution.WithClient(ctx, a.Execution.Remote)
 	target, err := a.resolveCreation(ctx, SessionTarget{
 		ProjectID: input.Project, Cwd: input.Cwd, Bindings: input.Bindings, Access: input.Access,
-		AllowShared: input.AllowShared, Provider: provider,
+		Provider: provider,
 	}, key)
 	if err == nil && input.Purpose == "merge_conflict" {
 		if input.Project == "" {
@@ -117,7 +117,7 @@ func (a *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 		return CreationResult{}, conversationFailure(409, "unsupported_bindings", err.Error())
 	}
 	target.plan.YoluAssistant = input.YoluAssistant
-	releaseDirectories, err := a.reserveDirectories("create:"+key, "", target.plan)
+	releaseDirectories, err := a.reserveDirectories(target.plan)
 	if err != nil {
 		return CreationResult{}, err
 	}

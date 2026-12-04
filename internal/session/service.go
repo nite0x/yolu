@@ -23,41 +23,39 @@ import (
 type Service struct {
 	chatRuntime
 	controlCoordinator
-	Execution             *execution.Service
-	AssistantMCP          []string
-	Memory                *memory.Service
-	InstructionStore      *store.Store
-	PromptInspector       agentprompt.Inspector
-	openSessions          func(context.Context) (codex.SessionClient, error)
-	openCloudSessions     func(context.Context) (codex.SessionClient, error)
-	sessionPool           *codex.SessionPool
-	codexInstaller        codex.Installer
-	openLive              func(context.Context) (codex.LiveClient, error)
-	openTitleLive         func(context.Context) (codex.LiveClient, error)
-	openCursor            func(context.Context, ...string) (acp.Client, acp.InitializeResult, error)
-	cursorCatalogMu       sync.Mutex
-	cursorCatalog         *acp.OptionCatalog
-	openAgy               func(context.Context, ...string) (acp.Client, acp.InitializeResult, error)
-	diagnoseAgy           func(context.Context) agy.Diagnostics
-	agyCatalogMu          sync.Mutex
-	agyCatalog            *agy.OptionCatalog
-	watchHistory          func(context.Context, string, func(HistoryPush) error) error
-	terminalConflict      func(string, string) error
-	openExternal          func(string) error
-	bridgeMu              sync.Mutex
-	catalogMu             sync.Mutex
-	catalogs              map[string]*catalogEntry
-	cloudCatalogCache     *cloudCatalogEntry
-	rateLimitsMu          sync.Mutex
-	rateLimits            *RateLimitsResponse
-	bridges               map[string]*terminalBridge
-	directoryStarts       sync.Mutex
-	directoryReservations map[string]directoryReservation
-	mediaOnce             sync.Once
-	mediaKey              [32]byte
-	searchMu              sync.Mutex
-	searchIndexer         *conversationIndexer
-	searchClosed          bool
+	Execution         *execution.Service
+	AssistantMCP      []string
+	Memory            *memory.Service
+	InstructionStore  *store.Store
+	PromptInspector   agentprompt.Inspector
+	openSessions      func(context.Context) (codex.SessionClient, error)
+	openCloudSessions func(context.Context) (codex.SessionClient, error)
+	sessionPool       *codex.SessionPool
+	codexInstaller    codex.Installer
+	openLive          func(context.Context) (codex.LiveClient, error)
+	openTitleLive     func(context.Context) (codex.LiveClient, error)
+	openCursor        func(context.Context, ...string) (acp.Client, acp.InitializeResult, error)
+	cursorCatalogMu   sync.Mutex
+	cursorCatalog     *acp.OptionCatalog
+	openAgy           func(context.Context, ...string) (acp.Client, acp.InitializeResult, error)
+	diagnoseAgy       func(context.Context) agy.Diagnostics
+	agyCatalogMu      sync.Mutex
+	agyCatalog        *agy.OptionCatalog
+	watchHistory      func(context.Context, string, func(HistoryPush) error) error
+	terminalConflict  func(string, string) error
+	openExternal      func(string) error
+	bridgeMu          sync.Mutex
+	catalogMu         sync.Mutex
+	catalogs          map[string]*catalogEntry
+	cloudCatalogCache *cloudCatalogEntry
+	rateLimitsMu      sync.Mutex
+	rateLimits        *RateLimitsResponse
+	bridges           map[string]*terminalBridge
+	mediaOnce         sync.Once
+	mediaKey          [32]byte
+	searchMu          sync.Mutex
+	searchIndexer     *conversationIndexer
+	searchClosed      bool
 }
 
 func New(environment *execution.Service) *Service {

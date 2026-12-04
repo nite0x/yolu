@@ -12,8 +12,6 @@ type LaunchPlan struct {
 	ManagedBindings       bool                    `json:"-"`
 	YoluAssistant         bool                    `json:"-"`
 	Permission            string                  `json:"-"`
-	AllowShared           bool                    `json:"-"`
-	SharedDirectories     []string                `json:"-"`
 	Session               string                  `json:"-"`
 }
 type TerminalAvailability struct {

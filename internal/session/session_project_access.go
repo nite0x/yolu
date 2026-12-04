@@ -212,10 +212,6 @@ func (a *Service) handleDirectoryPermission(ctx context.Context, run *ChatRun, e
 	}
 	if request.Access == model.SessionBindingWrite {
 		details = append(details, "允许修改")
-		if len(a.directoryConflicts(dir, run.session)) != 0 {
-			details = append(details, "已有 Agent 正在修改重叠目录。可拒绝并使用独立 Worktree。")
-			choices[1] = ChatApprovalChoice{ID: "accept_shared", Label: "允许共享目录", Accepts: true}
-		}
 	} else {
 		details = append(details, "仅作为参考")
 	}
@@ -293,9 +289,6 @@ func (a *Service) commitDirectoryApproval(run *ChatRun, pending ChatApproval, ch
 		return err
 	}
 	run.directoryRoots = uniqueDirectories(append(run.directoryRoots, binding.Directory))
-	if binding.Access == model.SessionBindingWrite {
-		run.writeRoots = uniqueDirectories(append(run.writeRoots, binding.Directory))
-	}
 	if run.pendingDirectoryGrants == nil {
 		run.pendingDirectoryGrants = map[string]model.SessionProjectBinding{}
 	}

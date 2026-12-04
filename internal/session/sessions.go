@@ -274,14 +274,13 @@ func (a *Service) ResumeSessionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	id := record.ID
 	ctx := execution.WithClient(r.Context(), a.Execution.Remote)
-	p, err := a.savedSessionPlan(ctx, record, false)
+	p, err := a.savedSessionPlan(ctx, record)
 	if err != nil {
 		httpx.WriteError(w, 409, err.Error())
 		return
 	}
 	var input struct {
 		NativePermissions bool `json:"native_permissions"`
-		AllowShared       bool `json:"allow_shared"`
 	}
 	if r.Body != nil && r.ContentLength != 0 && !httpx.Decode(w, r, &input) {
 		return
@@ -306,10 +305,7 @@ func (a *Service) ResumeSessionHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	p.AllowShared = input.AllowShared
-	launchScope := p
-	launchScope.ManagedBindings = false
-	releaseDirectories, err := a.reserveDirectories("terminal:"+id, id, launchScope)
+	releaseDirectories, err := a.reserveDirectories(p)
 	if err != nil {
 		writeConversationError(w, err)
 		return

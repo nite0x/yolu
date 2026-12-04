@@ -81,7 +81,6 @@ type ChatRun struct {
 	settings               TurnSettings
 	asyncRequest           string
 	started                chan struct{}
-	writeRoots             []string
 	directoryRoots         []string
 	baseline               map[string]fileSnapshot
 	finalSnapshots         map[string]fileSnapshot

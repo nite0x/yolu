@@ -194,7 +194,7 @@ func TestSessionBindingProfileManageRestoreAndDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := reopened.savedSessionPlan(context.Background(), record, false)
+	plan, err := reopened.savedSessionPlan(context.Background(), record)
 	if err != nil || len(plan.Bindings) != 1 || plan.Cwd != other.Path || !plan.ManagedBindings {
 		t.Fatalf("restart context: %+v %v", plan, err)
 	}
@@ -204,50 +204,55 @@ func TestSessionBindingProfileManageRestoreAndDiff(t *testing.T) {
 }
 
 func TestNativeProjectAccessRequestWaitsForApprovalAndReceipt(t *testing.T) {
-	a, q, c, endpoint := chatFixture(t)
-	if code, raw := call(t, a, "POST", "/api/sessions/new", map[string]any{
-		"text": "request access", "request_id": "grant", "project_id": q.ProjectID, "cwd": q.Path,
-	}); code != 202 {
-		t.Fatalf("create: %d %s", code, raw)
+	for _, access := range []string{model.SessionBindingRead, model.SessionBindingWrite} {
+		t.Run(access, func(t *testing.T) {
+			a, q, c, endpoint := chatFixture(t)
+			if code, raw := call(t, a, "POST", "/api/sessions/new", map[string]any{
+				"text": "request access", "request_id": "grant", "project_id": q.ProjectID, "cwd": q.Path,
+			}); code != 202 {
+				t.Fatalf("create: %d %s", code, raw)
+			}
+			awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" })
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.bridges["other-terminal"] = &terminalBridge{session: "other", cwd: dir, connected: true}
+			c.request("item/permissions/requestApproval", "request-directory", map[string]any{
+				"reason":      "Look up the original documentation",
+				"permissions": map[string]any{"fileSystem": map[string]any{access: []string{dir}}},
+			})
+			state := awaitChat(t, a, func(s ChatState) bool { return len(s.Approvals) == 1 })
+			approval := state.Approvals[0]
+			if approval.Kind != "project_access" || approval.ProjectAccess.Directory != dir || len(getBindings(t, a, "session")) != 1 {
+				t.Fatalf("authorization was not confirmed: %+v", approval)
+			}
+			if code, raw := call(t, a, "POST", endpoint+"/approval", map[string]any{"run_id": state.ID, "approval_id": approval.ID, "decision": "accept"}); code != 200 {
+				t.Fatalf("allow: %d %s", code, raw)
+			}
+			bindings := getBindings(t, a, "session")
+			if len(bindings) != 2 || bindings[1].Status != "configuring" {
+				t.Fatalf("application claimed configured permission before receipt: %+v", bindings)
+			}
+			c.mu.Lock()
+			replies := strings.Join(c.replies, "\n")
+			c.mu.Unlock()
+			if !strings.Contains(replies, `"`+access+`":["`+dir+`"]`) || !strings.Contains(replies, `"scope":"turn"`) {
+				t.Fatal(replies)
+			}
+			c.event("serverRequest/resolved", map[string]any{"requestId": "request-directory"})
+			awaitChat(t, a, func(s ChatState) bool {
+				run := a.ChatFor("session")
+				run.mu.Lock()
+				defer run.mu.Unlock()
+				return run.configured[dir].access == access
+			})
+			if got := getBindings(t, a, "session"); got[1].Status != "ready" {
+				t.Fatalf("confirmed grant is not ready: %+v", got)
+			}
+			finishFakeTurn(t, a, c)
+		})
 	}
-	awaitChat(t, a, func(s ChatState) bool { return s.Status == "running" })
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.request("item/permissions/requestApproval", "request-directory", map[string]any{
-		"reason":      "Look up the original documentation",
-		"permissions": map[string]any{"fileSystem": map[string]any{"read": []string{dir}}},
-	})
-	state := awaitChat(t, a, func(s ChatState) bool { return len(s.Approvals) == 1 })
-	approval := state.Approvals[0]
-	if approval.Kind != "project_access" || approval.ProjectAccess.Directory != dir || len(getBindings(t, a, "session")) != 1 {
-		t.Fatalf("authorization was not confirmed: %+v", approval)
-	}
-	if code, raw := call(t, a, "POST", endpoint+"/approval", map[string]any{"run_id": state.ID, "approval_id": approval.ID, "decision": "accept"}); code != 200 {
-		t.Fatalf("allow: %d %s", code, raw)
-	}
-	bindings := getBindings(t, a, "session")
-	if len(bindings) != 2 || bindings[1].Status != "configuring" {
-		t.Fatalf("application claimed configured permission before receipt: %+v", bindings)
-	}
-	c.mu.Lock()
-	replies := strings.Join(c.replies, "\n")
-	c.mu.Unlock()
-	if !strings.Contains(replies, `"read":["`+dir+`"]`) || !strings.Contains(replies, `"scope":"turn"`) {
-		t.Fatal(replies)
-	}
-	c.event("serverRequest/resolved", map[string]any{"requestId": "request-directory"})
-	awaitChat(t, a, func(s ChatState) bool {
-		run := a.ChatFor("session")
-		run.mu.Lock()
-		defer run.mu.Unlock()
-		return run.configured[dir].access == model.SessionBindingRead
-	})
-	if got := getBindings(t, a, "session"); got[1].Status != "ready" {
-		t.Fatalf("confirmed grant is not ready: %+v", got)
-	}
-	finishFakeTurn(t, a, c)
 }
 
 type unconfirmedBindingLive struct{ *fakeLiveClient }

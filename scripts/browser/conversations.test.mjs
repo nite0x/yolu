@@ -203,7 +203,7 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} switches betwe
   assert(positions.every(position => position && position.y === positions[0]?.y && position.x + position.width <= 375));
 });
 
-for (const entry of ['browser', 'desktop-chrome']) test(`${entry} handles creation directory conflicts inline`, {timeout:90000}, async t => {
+for (const entry of ['browser', 'desktop-chrome']) test(`${entry} uses shared directories without blocking confirmations`, {timeout:90000}, async t => {
   assert(process.env.YOLU_TEST_BINARY, 'Set YOLU_TEST_BINARY to the built Go executable.');
   // The picker filters system temporary directories out of the repository inventory.
   const fixtureRoot = path.resolve('bin');
@@ -230,23 +230,23 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} handles creati
   const defaultDirectory = setup.getByRole('button', {name:'默认目录（无需项目）'});
   const worktree = draft.getByRole('checkbox', {name:'创建新 Worktree'});
   const notice = draft.locator('.session-creation-directory-conflict');
-  const recommendation = draft.getByText('其他对话正在使用此目录，建议新建 Worktree。');
   const editor = draft.locator('textarea.aui-composer-input');
   const noModal = () => expect(draft.getByRole('dialog', {name:'共享工作目录'})).toHaveCount(0);
 
   await openDraft();
   await project.click();
-  await expect(recommendation).toBeVisible();
+  await expect(notice).toHaveCount(0);
   await expect(worktree).not.toBeChecked();
   await expect(notice.getByRole('checkbox')).toHaveCount(0);
   await noModal();
   for (const width of [1440, 760]) {
     await page.setViewportSize({width,height:900});
-    assert((await recommendation.boundingBox()).y > (await worktree.boundingBox()).y);
+    await expect(worktree).toBeVisible();
+    await expect(notice).toHaveCount(0);
     const artifacts = process.env.YOLU_TEST_ARTIFACT_DIR;
     if (artifacts) {
       await mkdir(artifacts, {recursive:true});
-      await page.screenshot({path:path.join(artifacts, `${entry}-directory-conflict-${width}.png`)});
+      await page.screenshot({path:path.join(artifacts, `${entry}-shared-directory-${width}.png`)});
     }
   }
 
@@ -255,7 +255,7 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} handles creati
   await defaultDirectory.click();
   await expect(notice).toHaveCount(0);
   await project.click();
-  await expect(recommendation).toBeVisible();
+  await expect(notice).toHaveCount(0);
   await expect(editor).toHaveValue(firstDraft);
   await worktree.check();
   await expect(notice).toHaveCount(0);
@@ -279,32 +279,32 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} handles creati
   assert.equal(isolated.request().postDataJSON().allow_shared, undefined);
   await expect(draft.getByText('Reviewed the selected directory.', {exact:true})).toBeVisible();
 
-  for (const staleInspection of [false, true]) {
-    // A clean preview can become stale before the first send.
-    if (staleInspection) {
-      await page.route('**/api/session-bindings/inspect?include_files=false', route => route.fulfill({json:{directory:app.repository}}), {times:1});
-    }
-    await openDraft();
-    const inspected = page.waitForResponse(response => response.url().includes('/api/session-bindings/inspect?include_files=false'));
-    await project.click();
-    await inspected;
-    if (staleInspection) await expect(recommendation).toHaveCount(0);
-    else await expect(recommendation).toBeVisible();
-    await expect(worktree).not.toBeChecked();
-    await expect(notice.getByRole('checkbox')).toHaveCount(0);
-    const message = staleInspection ? 'Use the selected directory even after the preview changes' : 'Use the selected directory directly';
-    await editor.fill(message);
-    const sharedSend = page.waitForResponse(response => response.url().endsWith('/api/sessions/new'));
-    await editor.press('Enter');
-    const response = await sharedSend;
-    assert(response.ok(), await response.text());
-    const shared = response.request().postDataJSON();
-    assert.equal(shared.cwd, app.repository);
-    assert.equal(shared.allow_shared, true);
-    assert.equal(shared.text, message);
-    await expect(draft.getByText('Reviewed the selected directory.', {exact:true})).toBeVisible();
-    await noModal();
-  }
+  await openDraft();
+  await project.click();
+  await expect(notice).toHaveCount(0);
+  await expect(worktree).not.toBeChecked();
+  const message = 'Use the selected directory directly';
+  await editor.fill(message);
+  const sharedSend = page.waitForResponse(response => response.url().endsWith('/api/sessions/new'));
+  await editor.press('Enter');
+  const response = await sharedSend;
+  assert(response.ok(), await response.text());
+  const shared = response.request().postDataJSON();
+  assert.equal(shared.cwd, app.repository);
+  assert.equal(shared.allow_shared, undefined);
+  assert.equal(shared.text, message);
+  await expect(draft.getByText('Reviewed the selected directory.', {exact:true})).toBeVisible();
+  await noModal();
+
+  // An established conversation sends directly while another turn owns the cwd.
+  const followUp = page.waitForResponse(response => /\/api\/sessions\/[^/]+\/chat$/.test(new URL(response.url()).pathname) && response.request().method() === 'POST');
+  await editor.fill('Continue in the same directory');
+  await editor.press('Enter');
+  const continued = await followUp;
+  assert(continued.ok(), await continued.text());
+  assert.equal(continued.request().postDataJSON().allow_shared, undefined);
+  await noModal();
+  await app.release();
 });
 
 for (const entry of ['browser', 'desktop-chrome']) test(`${entry} preserves drafts, split panes and approvals through navigation and reconnect`, {timeout:120000}, async t => {
