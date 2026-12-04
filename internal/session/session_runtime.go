@@ -20,6 +20,7 @@ type chatRuntime struct {
 	completedBytes int
 	titleRuns      map[*ChatRun]*backgroundTask
 	startups       map[*backgroundTask]struct{}
+	acpIdle        acpSessionPool
 	chatsClosing   bool
 	streamShutdown chan struct{}
 }
@@ -181,6 +182,11 @@ func (a *chatRuntime) CloseChats() {
 
 	deadline, cancel := context.WithTimeout(context.Background(), chatShutdownTimeout)
 	defer cancel()
+	idleClosed := make(chan struct{})
+	go func() {
+		defer close(idleClosed)
+		a.acpIdle.closeAll(deadline)
+	}()
 	for _, title := range titles {
 		title.cancel()
 	}
@@ -218,6 +224,10 @@ func (a *chatRuntime) CloseChats() {
 		case <-deadline.Done():
 			return
 		}
+	}
+	select {
+	case <-idleClosed:
+	case <-deadline.Done():
 	}
 }
 

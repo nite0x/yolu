@@ -44,6 +44,7 @@ async function harness(t, readOnly = true, {origin = 'http://localhost:4317', pi
   if (desktop) document.documentElement.setAttribute('data-workhub-desktop', '');
   Object.assign(window, { TextEncoder, TextDecoder, ReadableStream, WritableStream, TransformStream, CSS: { escape: value => value }, MessageChannel: class extends MessageChannel { constructor() { super(); channels.push(this); } }, scrollTo() {}, confirm: () => true });
   window.HTMLElement.prototype.scrollIntoView = function () {};
+  window.HTMLElement.prototype.scrollTo = function ({top}) { this.scrollTop = top; };
   window.HTMLDialogElement.prototype.show = function () { this.open = true; };
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
@@ -1965,6 +1966,35 @@ test('searchable native fields preserve disabled state, validation and controlle
   assert.equal(invalid.defaultPrevented, true);
   assert.equal(trigger.getAttribute('aria-invalid'), 'true');
   assert.equal(h.document.activeElement, trigger);
+});
+
+test('cloud discovery warnings keep local rows and open details stable through retries', async t => {
+  const h = await harness(t, true, {route:'/sessions'});
+  const response = error => ({ok:true, json:async()=>({sessions:h.sessions, ...(error ? {error_provider:'codex-cloud',error} : {})})});
+  h.setIntercept(url => url.startsWith('/api/sessions?') ? response('ListThreads timeout') : undefined);
+  await h.window.refreshConversations(true);
+  const warning = h.$('#sessionCloudWarning');
+  assert.equal(warning.hidden, false);
+  assert.equal(warning.open, false);
+  assert.equal(h.$('#sessionBrowserError').hidden, true);
+  assert.match(warning.textContent, /ListThreads timeout/);
+  assert(h.$('[data-conversation-session="session-1"]'));
+  warning.open = true;
+  const {promise, resolve} = Promise.withResolvers();
+  h.setIntercept(url => url.startsWith('/api/sessions?') ? promise : undefined);
+  warning.querySelector('button').click();
+  await settle();
+  assert.equal(warning.hidden, false);
+  assert.equal(warning.open, true);
+  assert.equal(warning.querySelector('button').disabled, true);
+  resolve(response('ListThreads timeout'));
+  await settle();
+  assert.equal(warning.open, true);
+  h.setIntercept(url => url.startsWith('/api/sessions?') ? response() : undefined);
+  await h.window.refreshConversations(true);
+  assert.equal(warning.hidden, true);
+  assert.equal(warning.open, false);
+  assert(h.$('[data-conversation-session="session-1"]'));
 });
 
 test('failed conversation refresh retains cached results but a new directory never inherits them', async t => {

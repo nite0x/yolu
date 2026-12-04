@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from "react"
+import {useEffect, useRef, useState, useSyncExternalStore} from "react"
 import {flushSync} from "react-dom"
 import {uiText} from "@/shared/i18n"
 import {Feedback} from "@/shared/ui/feedback/message"
@@ -274,6 +274,45 @@ function Preference({host, saves, kind}: Props & {kind: "appearance" | "chat-inp
   )
 }
 
+function ResourcePanelPreference({
+  adapter,
+}: {
+  adapter: NonNullable<SettingsHost["preferences"]["resourcePanel"]>
+}) {
+  const docked = useSyncExternalStore(adapter.subscribe, adapter.current)
+  return (
+    <div className="settings-row">
+      <div className="settings-row-info">
+        <div className="settings-label">
+          <h3 id="resourcePanelTitle">{uiText("右侧资源栏")}</h3>
+          <HelpTip id="resourcePanelHelp" label={uiText("右侧资源栏")}>
+            {uiText("抽屉覆盖在对话上方。固定后，资源栏与对话并排显示，窗口较窄时仍以抽屉打开。")}
+          </HelpTip>
+        </div>
+      </div>
+      <div className="settings-row-control">
+        <fieldset
+          className="settings-segments settings-compact-segments"
+          aria-labelledby="resourcePanelTitle"
+        >
+          {[false, true].map((choice) => (
+            <label key={String(choice)}>
+              <input
+                type="radio"
+                className="sr-only"
+                name="resource_panel_docked"
+                checked={docked === choice}
+                onChange={() => adapter.apply(choice)}
+              />
+              <span>{choice ? uiText("固定在右侧") : uiText("抽屉")}</span>
+            </label>
+          ))}
+        </fieldset>
+      </div>
+    </div>
+  )
+}
+
 function LanguagePreference({host}: Props) {
   const saved = host.preferences.language
   const [value, setValue] = useState(saved)
@@ -328,6 +367,12 @@ function LanguagePreference({host}: Props) {
 export function mountPreferences(host: SettingsHost, saves: Queue) {
   const entries = [
     ["#agentInstructionsMount", <AgentPromptSettings key="agent-prompts" host={host} />],
+    [
+      "#resourcePanelPreferenceMount",
+      host.preferences.resourcePanel && (
+        <ResourcePanelPreference key="resource-panel" adapter={host.preferences.resourcePanel} />
+      ),
+    ],
     ["#appearanceForm", <Preference key="appearance" host={host} saves={saves} kind="appearance" />],
     ["#chatInputForm", <Preference key="chat-input" host={host} saves={saves} kind="chat-input" />],
     ["#languageForm", <LanguagePreference key="language" host={host} saves={saves} />],

@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { Files, Folder, GitCompareArrows, PanelRightClose, X, Pin, List, Maximize2, Minimize2, Columns2, FolderGit2, Ticket, ListTodo, GitBranch } from "lucide-react"
+import { Files, Folder, GitCompareArrows, PanelRightClose, X, Pin, PinOff, List, Maximize2, Minimize2, Columns2, FolderGit2, Ticket, ListTodo, GitBranch } from "lucide-react"
 import { createAPIClient } from "@/core/api-client"
 import { createRequestCache } from "@/core/request-cache"
 import { FileBrowser } from "@/features/files/ui/browser"
@@ -32,6 +32,7 @@ export interface RightPanelProps {
   onCloseTab: (tabId: string) => void
   onCloseAllTabs: () => void
   onSelectFile: (tabId: string, path: string, mode: string) => void
+  onSetDocked: (docked: boolean) => void
   onCollapse: () => void
   onCloseOtherTabs: (tabId: string) => void
   onTogglePinned: (tabId: string) => void
@@ -107,10 +108,11 @@ export function RightPanel({
   onCloseTab,
   onCloseAllTabs,
   onSelectFile,
-  onCollapse,
+  onCollapse, onSetDocked,
   onCloseOtherTabs, onTogglePinned, onDisplayMode, onPageOpen, onPageState, onFullPage, onShortcut, onGlobalSearch,
 }: RightPanelProps) {
 
+  const dockingAction = state.docked ? uiText("切换为抽屉") : uiText("固定在右侧")
   const titleCounts = new Map<string, number>()
   for (const tab of state.tabs) {
     titleCounts.set(tab.title, (titleCounts.get(tab.title) ?? 0) + 1)
@@ -238,6 +240,12 @@ export function RightPanel({
               {[...state.tabs].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastAccessedAt || 0) - (a.lastAccessedAt || 0)).map(tab => <button key={tab.id} type="button" title={`${tab.title} · ${tab.environment} · ${tab.cwd}`} aria-current={tab.id === activeTab?.id ? "true" : undefined} onClick={event => {event.currentTarget.closest("details")?.removeAttribute("open"); onActivateTab(tab.id)}}>{tab.pinned && <Pin size={12} aria-hidden="true" />}{tab.title}</button>)}
             </div>
           </details>
+          {state.displayMode !== "focus" && (
+            <button type="button" className="right-panel-icon-button" aria-label={dockingAction}
+              title={dockingAction} onClick={() => onSetDocked(!state.docked)}>
+              {state.docked ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+            </button>
+          )}
           <button type="button" className="right-panel-icon-button" aria-label={uiText("扩展资源工作区")} title={uiText("扩展资源工作区")} aria-pressed={state.displayMode === "expanded"} onClick={() => onDisplayMode(state.displayMode === "expanded" ? "side" : "expanded")}><Columns2 aria-hidden="true" /></button>
           <button type="button" className="right-panel-icon-button" aria-label={state.displayMode === "focus" ? uiText("退出专注模式") : uiText("专注资源工作区")} title={state.displayMode === "focus" ? uiText("退出专注模式") : uiText("专注资源工作区")} aria-pressed={state.displayMode === "focus"} onClick={() => onDisplayMode(state.displayMode === "focus" ? state.focusReturnMode || "side" : "focus")}>{state.displayMode === "focus" ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</button>
           {state.tabs.length > 1 && (

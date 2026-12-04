@@ -122,6 +122,11 @@ export interface SettingsHost {
   mutation(message: string, operation: () => Promise<void>, errorTarget: HTMLElement): Promise<unknown>
   broadcastDefaults(environment: string, provider: string): void
   preferences: {
+    resourcePanel?: {
+      current(): boolean
+      apply(docked: boolean): void
+      subscribe(listener: () => void): () => void
+    }
     theme: {current(): string; apply(value: string): void}
     shortcut: {current(): string; apply(value: string): void}
     language: string

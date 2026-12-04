@@ -51,8 +51,12 @@ func (a *Service) cloudCatalog(ctx context.Context, force bool) (string, error) 
 
 	entry.err = a.scanCloudCatalog(ctx, client)
 	entry.expires = time.Now().Add(30 * time.Second)
-	if entry.err != nil {
-		entry.expires = time.Now().Add(10 * time.Second)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		entry.expires = time.Time{}
+	} else if entry.err != nil {
+		// A failing cloud endpoint should not consume a full network timeout
+		// on every sidebar poll. An explicit refresh bypasses this interval.
+		entry.expires = time.Now().Add(2 * time.Minute)
 	}
 	close(entry.done)
 	return identity, entry.err

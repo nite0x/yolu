@@ -19,6 +19,17 @@ func (s *Store) CreationReceipt(ctx context.Context, request string) (session, f
 	return
 }
 
+func (s *Store) SaveCreationFailure(ctx context.Context, request, code string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO conversation_create_failures(request_id,code) VALUES(?,?)`, request, code)
+	return err
+}
+
+func (s *Store) CreationFailureCode(ctx context.Context, request string) (string, error) {
+	var code string
+	err := s.DB.QueryRowContext(ctx, `SELECT code FROM conversation_create_failures WHERE request_id=?`, request).Scan(&code)
+	return code, err
+}
+
 func completeCreation(ctx context.Context, db interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, request, result string) error {

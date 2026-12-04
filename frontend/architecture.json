@@ -26,6 +26,7 @@
     "WorkHubPage": ["core", "features"],
     "WorkHubUI": ["core", "features"],
     "WorkHubListWidth": ["core", "features"],
+    "WorkHubResourcePanel": ["core/page-host.js", "features/settings/settings.js"],
     "WorkHubLayout": ["core/page-host.js"],
     "WorkHubApp": ["core/page-host.js"],
     "WorkHubDesktopWindow": ["core/page-host.js"]

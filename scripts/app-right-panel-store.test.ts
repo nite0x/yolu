@@ -5,6 +5,20 @@ import {createRightPanelStore, sanitizeRightPanelState, serializeRightPanelState
 const persisted = (state: ReturnType<ReturnType<typeof createRightPanelStore>["getState"]>) =>
   JSON.parse(JSON.stringify(serializeRightPanelState(state)))
 
+test("docking survives closing the last tab and preserves the layout of legacy panels", () => {
+  const store = createRightPanelStore()
+  assert.equal(store.getState().docked, false)
+  store.setDocked(true)
+  store.openTab({kind: "project-list", cwd: ""})
+  store.closeAllTabs()
+  const restored = createRightPanelStore(persisted(store.getState()))
+  assert.equal(restored.getState().docked, true)
+  assert.equal(restored.getState().open, false)
+  restored.setDocked(false)
+  assert.equal(createRightPanelStore(persisted(restored.getState())).getState().docked, false)
+  assert.equal(sanitizeRightPanelState({tabs: [], width: 600}).docked, true)
+})
+
 test("updating a tab to an existing file uses the same identity as opening and restoring", () => {
   const store = createRightPanelStore()
   const base = {kind: "file" as const, environment: "local", cwd: "/repo", projectId: "p", mode: "all" as const}

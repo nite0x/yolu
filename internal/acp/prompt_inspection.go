@@ -19,6 +19,8 @@ func InspectPrompts(client Client, inspector *agentprompt.Inspector, session str
 	return &inspectedClient{Client: client, inspector: inspector, session: session}
 }
 
+func (c *inspectedClient) Alive() bool { return ClientAlive(c.Client) }
+
 func (c *inspectedClient) Call(ctx context.Context, method string, params, out any) error {
 	p, ok := params.(map[string]any)
 	if !ok || (method != "session/new" && method != "session/load" && method != "session/prompt") {

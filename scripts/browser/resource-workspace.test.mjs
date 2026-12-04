@@ -23,7 +23,28 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   const editor=conversation.locator('textarea.aui-composer-input');
   await editor.fill('Keep this unsent resource workspace draft');
   const original=await page.locator('iframe.workspace-page:visible').elementHandle();
-  await page.locator('.window-destinations [data-view="projects"]').click();
+  const projectsButton=page.locator('.window-destinations [data-view="projects"]');
+  const pages=page.locator('#workspacePages');
+  const canvasWidth=async()=>Math.round((await pages.boundingBox()).width);
+  const fullWidth=await canvasWidth();
+  const resource=page.locator('#workspaceRightPanel');
+  const body=page.locator('body');
+  await projectsButton.click();
+  await expect(body).toHaveAttribute('data-right-panel-overlay','');
+  assert.equal(await canvasWidth(),fullWidth);
+  await resource.getByRole('tab').press('Escape');
+  await expect(resource).toBeHidden();
+  await projectsButton.click();
+  await page.locator('.workspace-drawer-backdrop').click({position:{x:10,y:120}});
+  await expect(resource).toBeHidden();
+  await projectsButton.click();
+  await resource.getByRole('button',{name:'固定在右侧',exact:true}).click();
+  await expect(body).not.toHaveAttribute('data-right-panel-overlay','');
+  assert.equal(await canvasWidth(),fullWidth-Math.round((await resource.boundingBox()).width));
+  await page.setViewportSize({width:760,height:900});
+  await expect(body).toHaveAttribute('data-right-panel-overlay','');
+  await page.setViewportSize({width:1440,height:900});
+  await expect(body).not.toHaveAttribute('data-right-panel-overlay','');
   const tabs=page.locator('.right-panel-tab');
   const activeResource=()=>page.locator('.resource-view:not([hidden]) iframe').contentFrame();
   await activeResource().getByRole('searchbox',{name:'搜索',exact:true}).fill('Browser fixture');
@@ -35,7 +56,6 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await expect(tabs).toHaveCount(3);
   await activeResource().getByRole('button',{name:'文件与改动',exact:true}).click();
   await expect(tabs).toHaveCount(4);
-  const resource=page.locator('#workspaceRightPanel');
   await resource.getByRole('button',{name:'README.md',exact:true}).click();
   await expect(resource.getByRole('heading',{name:'Resource workspace'})).toBeVisible();
   await resource.getByLabel('查看',{exact:true}).selectOption('working');
@@ -50,6 +70,20 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await activeResource().locator(`[data-action="select-project"][data-id="${app.project.id}"]`).click();
   await expect(tabs).toHaveCount(4);
   const resize=page.locator('.workspace-right-panel-resize');
+  const handle=await resize.boundingBox();
+  const initialWidth=(await resource.boundingBox()).width;
+  const x=handle.x+handle.width/2, y=handle.y+handle.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-48,y);
+  const measuredWidth=async()=> (await resource.boundingBox()).width;
+  await expect.poll(measuredWidth).toBe(initialWidth+48);
+  // Let an unrelated host layout pass finish while the pointer stays down.
+  await page.evaluate(async()=>{
+    window.dispatchEvent(new Event('resize'));
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  assert.equal(await measuredWidth(),initialWidth+48);
+  await page.mouse.up();
+  await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.width).toBe(initialWidth+48);
   await resize.focus();await resize.press('ArrowLeft');
   await resource.getByRole('button',{name:'扩展资源工作区',exact:true}).click();
   const width=await resource.boundingBox();
@@ -58,8 +92,10 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await resource.getByRole('button',{name:'退出专注模式',exact:true}).click();
   await expect(resource.getByRole('button',{name:'扩展资源工作区',exact:true})).toHaveAttribute('aria-pressed','true');
   assert.equal((await resource.boundingBox()).width,width.width);
+  await resize.press('ArrowRight');
+  await expect.poll(measuredWidth).toBe(width.width-10);
+  await expect(resource.getByRole('button',{name:'扩展资源工作区',exact:true})).toHaveAttribute('aria-pressed','false');
   await expect(editor).toHaveValue('Keep this unsent resource workspace draft');
-  await resource.getByRole('button',{name:'扩展资源工作区',exact:true}).click();
   await nav.locator(`[data-conversation-session="${app.sessions[1].id}"]`).first().click();
   await expect(tabs).toHaveCount(4);
   await nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
@@ -84,6 +120,16 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   }
   await resource.getByRole('button',{name:'关闭全部标签页',exact:true}).click();
   await expect(resource).toBeHidden();
+  await page.locator('.window-destinations [data-view="settings"]').click();
+  const settings=page.locator('iframe.workspace-page:visible').contentFrame();
+  await expect(settings.getByRole('radio',{name:'固定在右侧',exact:true})).toBeChecked();
+  await settings.getByText('抽屉',{exact:true}).click();
+  await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.docked ?? false).toBe(false);
+  await page.setViewportSize({width:1440,height:900});
+  await page.reload();
+  await projectsButton.click();
+  await expect(body).toHaveAttribute('data-right-panel-overlay','');
+  await expect(resource.getByRole('button',{name:'固定在右侧',exact:true})).toBeVisible();
   const projects=await app.request('/api/state');
   assert(projects.projects.some(project=>project.id===app.project.id),'closing tabs preserves the registered project');
   assert.deepEqual(errors,[]);

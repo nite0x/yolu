@@ -12,6 +12,7 @@ const settingsController = window.WorkHubUI.mountSettings({
     }
   },
   preferences: {
+    resourcePanel: window.top.WorkHubResourcePanel,
     theme: window.YoluTheme,
     shortcut: window.YoluChatInput,
     language: window.YoluI18n?.language || 'system',

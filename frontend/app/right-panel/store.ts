@@ -51,6 +51,7 @@ export function createInitialRightPanelState(): RightPanelState {
   return {
     open: false,
     width: DEFAULT_RIGHT_PANEL_WIDTH,
+    docked: false,
     activeTabId: null,
     tabs: [],
   }
@@ -124,6 +125,8 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
   return {
     open: Boolean(raw.open) && tabs.length > 0,
     width,
+    // Existing panel records used the docked layout before drawers were added.
+    docked: raw.docked === undefined || raw.docked === true,
     focusReturnMode: raw.focusReturnMode === "expanded" ? "expanded" : "side",
     displayMode: raw.displayMode === "expanded" || raw.displayMode === "focus" ? raw.displayMode : "side",
     widthCustomized: raw.widthCustomized === true || (raw.widthCustomized === undefined && width !== DEFAULT_RIGHT_PANEL_WIDTH),
@@ -133,12 +136,13 @@ export function sanitizeRightPanelState(raw: unknown): RightPanelState {
 }
 
 export function serializeRightPanelState(state: RightPanelState): PersistedRightPanelState | undefined {
-  if (!state.tabs.length && !state.open && state.width === DEFAULT_RIGHT_PANEL_WIDTH) {
+  if (!state.tabs.length && !state.open && !state.docked && state.width === DEFAULT_RIGHT_PANEL_WIDTH) {
     return undefined
   }
   return {
     open: state.open && state.tabs.length > 0,
     width: clampRightPanelWidth(state.width),
+    docked: !!state.docked,
     focusReturnMode: state.focusReturnMode || "side",
     displayMode: state.displayMode || "side",
     widthCustomized: !!state.widthCustomized,
@@ -161,6 +165,7 @@ export interface RightPanelStore {
   closeAllTabs: () => void
   setViewState: (tabId: string, viewState: ResourceViewState) => void
   togglePinned: (tabId: string) => void
+  setDocked: (docked: boolean) => void
   setDisplayMode: (mode: ResourceDisplayMode) => void
   setOpen: (open: boolean) => void
   toggleOpen: () => void
@@ -324,6 +329,9 @@ export function createRightPanelStore(
     },
     togglePinned(tabId) {
       commit({...state, tabs: state.tabs.map(tab => tab.id === tabId ? {...tab, pinned: !tab.pinned} : tab)})
+    },
+    setDocked(docked) {
+      if (state.docked !== docked) commit({...state, docked})
     },
     setDisplayMode(displayMode) {
       if (!["side", "expanded", "focus"].includes(displayMode)) return

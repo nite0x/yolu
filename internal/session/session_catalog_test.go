@@ -14,6 +14,7 @@ import (
 	"worktree-hub/internal/acp"
 	"worktree-hub/internal/codex"
 	"worktree-hub/internal/model"
+	"worktree-hub/internal/store"
 )
 
 func TestSavedSessionListUsesScopeWithoutStartingProviders(t *testing.T) {
@@ -71,6 +72,47 @@ func TestSavedSessionListUsesScopeWithoutStartingProviders(t *testing.T) {
 	for _, session := range response.Sessions {
 		if session.Provider == model.ProviderCodexCloud {
 			t.Fatalf("saved list exposed an unverified cloud session: %s", raw)
+		}
+	}
+}
+
+func TestCloudCatalogTimeoutKeepsLocalResultsAndIdentifiesTheProvider(t *testing.T) {
+	a := testApp(t)
+	fakeSessions(a, map[string]codex.Session{"local": {ID: "local"}})
+	a.openCloudSessions = func(context.Context) (codex.SessionClient, error) {
+		return &fakeSessionClient{request: func(method string, _ map[string]any) (any, error) {
+			switch method {
+			case "account/read":
+				return map[string]any{"userId": "user", "workspaceRouting": map[string]string{"chatgptAccountId": "workspace"}}, nil
+			case "getAuthStatus":
+				return map[string]string{"authMethod": "chatgpt", "authToken": "fixture"}, nil
+			}
+			return nil, fmt.Errorf("unexpected %s", method)
+		}}, nil
+	}
+	client, err := a.cloudClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	close(done)
+	a.cloudCatalogCache = &cloudCatalogEntry{identity: client.Identity(), done: done, expires: time.Now().Add(time.Minute), err: context.DeadlineExceeded}
+	entry := store.CodexCloudListing{Session: model.Session{ID: "cloud-one", Provider: model.ProviderCodexCloud}, Cloud: store.CodexCloudSession{ThreadID: "one", Identity: client.Identity()}}
+	if err := a.Execution.Store.SaveCodexCloudListings([]store.CodexCloudListing{entry}, false, time.Now().UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	code, raw := call(t, a, "GET", "/api/sessions", nil)
+	var result struct {
+		Sessions []model.Session
+		Error    string
+		Provider string `json:"error_provider"`
+	}
+	if code != 200 || json.Unmarshal(raw, &result) != nil || result.Provider != model.ProviderCodexCloud || result.Error == "" || len(result.Sessions) != 2 {
+		t.Fatalf("unexpected partial response: %d %s", code, raw)
+	}
+	for _, session := range result.Sessions {
+		if !session.Available {
+			t.Fatalf("unavailable session: %+v", session)
 		}
 	}
 }

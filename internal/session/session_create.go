@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +16,12 @@ import (
 
 type CreateSessionInput = apitypes.CreateSessionInput
 
+const agyCreationTimeoutCode = "agy_creation_timeout"
+
 var (
-	errCreationUncertain = errors.New("上次创建结果未确认，为避免重复创建请先刷新对话列表检查")
-	errCreationMismatch  = errors.New("创建标识已用于其他消息或工作目录")
+	errAgyCreationTimeout = errors.New("agy 创建对话超时，首条消息尚未发送。请先刷新对话列表，确认后再新建对话。")
+	errCreationUncertain  = errors.New("上次创建结果未确认，为避免重复创建请先刷新对话列表检查")
+	errCreationMismatch   = errors.New("创建标识已用于其他消息或工作目录")
 )
 
 func creationFingerprint(in CreateSessionInput) string {
@@ -30,13 +34,39 @@ func (a *Service) createdSessionID(ctx context.Context, key, fingerprint string)
 	if err != nil {
 		return "", err
 	}
-	if previous != "" && previous != fingerprint {
+	if fingerprint != "" && previous != "" && previous != fingerprint {
 		return "", errCreationMismatch
 	}
 	if id == "" {
+		code, err := a.Execution.Store.CreationFailureCode(ctx, key)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if code == agyCreationTimeoutCode {
+			return "", errAgyCreationTimeout
+		}
 		return "", errCreationUncertain
 	}
 	return id, nil
+}
+
+// A lost creation response must be recovered without replaying the POST.
+func (a *Service) CreationReceiptHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	key := r.PathValue("request")
+	release := a.lockControlKey("create:" + key)
+	defer release()
+	id, err := a.createdSessionID(r.Context(), key, "")
+	switch {
+	case err == nil:
+		a.WriteCreatedSession(w, id, http.StatusOK)
+	case errors.Is(err, errAgyCreationTimeout):
+		httpx.WriteErrorCode(w, 503, agyCreationTimeoutCode, err.Error())
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, errCreationUncertain):
+		httpx.WriteErrorCode(w, 409, "creation_uncertain", errCreationUncertain.Error())
+	default:
+		httpx.DbError(w, err)
+	}
 }
 
 func (a *Service) NewSessionHandler(w http.ResponseWriter, r *http.Request) {

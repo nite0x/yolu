@@ -26,7 +26,7 @@ export function SettingsPage() {
       id: "settings-general",
       label: uiText("通用"),
       Icon: SlidersHorizontal,
-      cards: ["appearanceTitle", "languageTitle"],
+      cards: ["appearanceTitle", "resourcePanelTitle", "languageTitle"],
     },
     {
       id: "settings-conversation",
@@ -97,6 +97,14 @@ export function SettingsPage() {
         <form id="appearanceForm">
           <AppearanceFields />
         </form>
+      </Card>
+    ),
+    resourcePanelTitle: (
+      <Card
+        className="settings-card settings-row-card gap-0 rounded-none border-0 border-b border-border bg-transparent py-4 shadow-none"
+        aria-labelledby="resourcePanelTitle"
+      >
+        <div id="resourcePanelPreferenceMount" />
       </Card>
     ),
     languageTitle: (

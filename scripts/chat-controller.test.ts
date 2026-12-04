@@ -878,3 +878,37 @@ test("parallel project drafts have separate persistence keys while existing sess
  assert.equal(conversationKey({...first,session}),conversationKey({...second,session}));
  assert.equal(conversationKey(options),JSON.stringify(["local","draft","",target.project_id,target.cwd]));
 });
+
+test("a lost agy creation response is checked by request ID without replaying the first message", async t => {
+  for (const outcome of ["created", "timeout", "unreachable"]) {
+    await t.test(outcome, async () => {
+      const requests: string[] = [];
+      let key = "";
+      const controller = setup(async (path, init) => {
+        if (path.startsWith("/api/agents/chat-options")) return {models:[],modes:[]} as any;
+        requests.push(path);
+        if (path === "/api/sessions/new") {
+          key = JSON.parse(String(init?.body)).request_id;
+          throw new TypeError("Load failed");
+        }
+        assert.equal(path, "/api/session-creations/"+key);
+        assert.equal(init?.method, undefined);
+        if (outcome === "created") return {session:{...session,provider:"agy"},chat:idleChat()} as any;
+        if (outcome === "timeout") throw Object.assign(new Error("首条消息尚未发送"),{code:"agy_creation_timeout"});
+        throw new TypeError("Load failed");
+      }, true);
+      try {
+        controller.setProvider("agy");
+        await new Promise(resolve => setImmediate(resolve));
+        if (outcome === "created") {
+          await controller.send("hello");
+          assert.equal(controller.getSnapshot().session?.id,session.id);
+        } else {
+          await assert.rejects(controller.send("hello"), outcome === "timeout" ? /首条消息尚未发送/ : /无法确认首条消息是否已发送/);
+          assert.equal(controller.getSnapshot().draft, "hello");
+        }
+        assert.deepEqual(requests, ["/api/sessions/new","/api/session-creations/"+key]);
+      } finally {controller.dispose();}
+    });
+  }
+});

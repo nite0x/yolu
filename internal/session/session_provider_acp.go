@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"worktree-hub/internal/acp"
+	"worktree-hub/internal/httpx"
 	"worktree-hub/internal/model"
 )
 
@@ -22,9 +23,16 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 	// reference metadata and start only in the selected execution directory.
 	plan.AdditionalDirectories = nil
 	flags := a.acpFlags(provider, input.Settings.Permission, plan.AdditionalDirectories)
-	c, _, err := a.openACP(ctx, provider, flags...)
+	connCtx, connCancel := context.WithCancel(context.Background())
+	stopConnStartup := context.AfterFunc(startup, connCancel)
+	defer stopConnStartup()
+	c, _, err := a.openACP(connCtx, provider, flags...)
 	if err != nil {
+		connCancel()
 		cancel()
+		if provider == model.ProviderAgy && (acpTimedOut(err) || errors.Is(startup.Err(), context.DeadlineExceeded)) {
+			return nil, 503, errAgyCreationTimeout
+		}
 		return nil, 503, err
 	}
 	keep := false
@@ -32,6 +40,7 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 	defer func() {
 		if !keep {
 			c.Close()
+			connCancel()
 			cancel()
 		}
 	}()
@@ -54,7 +63,15 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 		msg := model.ProviderName(provider) + " 创建结果未确认，请刷新对话列表检查后再操作"
 		if acp.IsAuthRequired(err) {
 			msg = acpLoginAdvice(provider)
-		} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(startup.Err(), context.DeadlineExceeded) {
+		} else if acpTimedOut(err) || errors.Is(startup.Err(), context.DeadlineExceeded) {
+			if provider == model.ProviderAgy {
+				// session/new may have created an empty upstream session. session/prompt
+				// has not run, so retain the reservation and record only that known outcome.
+				if saveErr := a.Execution.Store.SaveCreationFailure(context.WithoutCancel(startup), key, agyCreationTimeoutCode); saveErr != nil {
+					httpx.RequestLogger(startup).Warn("Could not record agy creation timeout", "error", saveErr)
+				}
+				return nil, 503, errAgyCreationTimeout
+			}
 			msg = model.ProviderName(provider) + " 创建会话超时，初始化未在启动时限内完成；创建结果未确认，请刷新对话列表检查后再操作"
 		} else if err != nil {
 			msg = model.ProviderName(provider) + " 创建对话失败：" + err.Error()
@@ -93,10 +110,11 @@ func (a *Service) startACPSession(startup context.Context, provider, key, finger
 	if err := a.publishRun(run); err != nil {
 		return nil, 503, err
 	}
-	if !stopStartupCancellation() {
+	if !stopStartupCancellation() || !stopConnStartup() {
+		connCancel()
 		cancel()
 	}
 	keep = true
-	go a.driveACPTurn(ctx, run, plan, &setup, turnPrompt{text: input.Text, images: input.Images})
+	go a.driveACPTurn(ctx, run, plan, &acpTurnInit{setup: setup, connCancel: connCancel}, turnPrompt{text: input.Text, images: input.Images})
 	return run, 202, nil
 }

@@ -75,7 +75,7 @@ func TestACPColdCreationSurvivesTwentySeconds(t *testing.T) {
 	}
 }
 
-func TestACPCreationDeadlineKeepsUncertainReceipt(t *testing.T) {
+func TestACPCreationDeadlineRecordsUnsentMessageAndPreventsReplay(t *testing.T) {
 	a, q, _, _ := chatFixture(t)
 	client := &slowACPCreateClient{fakeACPClient: newFakeACPClient(q.Path), delay: time.Hour}
 	a.openAgy = func(context.Context, ...string) (acp.Client, acp.InitializeResult, error) {
@@ -85,14 +85,20 @@ func TestACPCreationDeadlineKeepsUncertainReceipt(t *testing.T) {
 	startup, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	run, status, err := a.startACPSession(startup, input.Provider, input.RequestID, creationFingerprint(input), input, executionContext{plan: model.LaunchPlan{Cwd: q.Path}})
-	if run != nil || status != 503 || err == nil || !strings.Contains(err.Error(), "创建会话超时") {
+	if run != nil || status != 503 || err == nil || !strings.Contains(err.Error(), "首条消息尚未发送") {
 		t.Fatalf("unexpected startup timeout: run=%v status=%d error=%v", run, status, err)
 	}
 	if !client.closed.Load() {
 		t.Fatal("timed-out creating connection was not closed")
 	}
-	if _, err := a.CreateSession(context.Background(), input); err == nil || !strings.Contains(err.Error(), errCreationUncertain.Error()) {
+	if _, err := a.CreateSession(context.Background(), input); err == nil || !strings.Contains(err.Error(), errAgyCreationTimeout.Error()) {
 		t.Fatalf("uncertain creation was retried: %v", err)
+	}
+	if status, raw := call(t, a, "GET", "/api/session-creations/"+input.RequestID, nil); status != 503 || !strings.Contains(string(raw), agyCreationTimeoutCode) {
+		t.Fatalf("lost timeout response: %d %s", status, raw)
+	}
+	if status, raw := call(t, a, "GET", "/api/session-creations/unknown", nil); status != 409 || !strings.Contains(string(raw), "creation_uncertain") {
+		t.Fatalf("unknown receipt: %d %s", status, raw)
 	}
 	if client.attempts.Load() != 1 {
 		t.Fatalf("duplicate creation: %d attempts", client.attempts.Load())
@@ -138,4 +144,65 @@ func TestACPColdCreationCanceledOnShutdown(t *testing.T) {
 	if _, err := a.CreateSession(context.Background(), input); err == nil || !strings.Contains(err.Error(), errCreationUncertain.Error()) {
 		t.Fatalf("shutdown lost the uncertain creation receipt: %v", err)
 	}
+}
+
+type deadlineRecordingACPClient struct {
+	*fakeACPClient
+	loadDeadline chan time.Duration
+}
+
+func (c *deadlineRecordingACPClient) Call(ctx context.Context, method string, params, out any) error {
+	if method == "session/load" {
+		var remaining time.Duration
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining = time.Until(deadline)
+		}
+		select {
+		case c.loadDeadline <- remaining:
+		default:
+		}
+	}
+	return c.fakeACPClient.Call(ctx, method, params, out)
+}
+
+func TestAgySessionLoadUsesColdBootTimeoutBudget(t *testing.T) {
+	a, q, _, _ := chatFixture(t)
+	record := model.Session{ID: "agy-cold-load", Provider: model.ProviderAgy, Name: "Cold load", Cwd: q.Path, Source: model.ProviderAgy}
+	if err := a.Execution.Store.SaveSession(record); err != nil {
+		t.Fatal(err)
+	}
+	client := &deadlineRecordingACPClient{
+		fakeACPClient: newFakeACPClient(q.Path),
+		loadDeadline:  make(chan time.Duration, 2),
+	}
+	client.sessionID = record.ID
+	a.openAgy = func(context.Context, ...string) (acp.Client, acp.InitializeResult, error) {
+		return client, acp.InitializeResult{}, nil
+	}
+
+	if _, err := a.readACPSessionHistory(context.Background(), record); err != nil {
+		t.Fatalf("readACPSessionHistory failed: %v", err)
+	}
+	historyBudget := <-client.loadDeadline
+	if historyBudget < 60*time.Second || historyBudget > agySessionLoadTimeout+time.Second {
+		t.Fatalf("expected Antigravity history load budget near %v, got %v", agySessionLoadTimeout, historyBudget)
+	}
+
+	state, status, err := a.StartTurn(context.Background(), record.ID, StartTurnInput{
+		Text:      "follow up",
+		RequestID: "agy-follow-up",
+	})
+	if err != nil || status != 202 || state.ID != "agy-follow-up" {
+		t.Fatalf("StartTurn failed: status=%d state=%+v err=%v", status, state, err)
+	}
+	select {
+	case resumeBudget := <-client.loadDeadline:
+		if resumeBudget < 60*time.Second || resumeBudget > agySessionLoadTimeout+time.Second {
+			t.Fatalf("expected Antigravity resume load budget near %v, got %v", agySessionLoadTimeout, resumeBudget)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("StartTurn did not invoke session/load")
+	}
+	client.promptGate <- acp.PromptResult{StopReason: "end_turn"}
+	awaitSessionRun(t, a, record.ID, func(s ChatState) bool { return !s.Busy })
 }

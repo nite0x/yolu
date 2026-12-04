@@ -184,6 +184,18 @@ func Initialize(ctx context.Context, c Client, info ClientInfo) (InitializeResul
 
 func (c *stdioClient) Events() <-chan Message { return c.events }
 
+func (c *stdioClient) Alive() bool { return c.ctx.Err() == nil }
+
+func ClientAlive(c Client) bool {
+	if c == nil {
+		return false
+	}
+	if checker, ok := c.(interface{ Alive() bool }); ok {
+		return checker.Alive()
+	}
+	return true
+}
+
 func (c *stdioClient) Close() {
 	c.requestClose()
 	<-c.done

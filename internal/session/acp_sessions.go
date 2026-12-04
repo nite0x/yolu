@@ -15,6 +15,22 @@ import (
 	"worktree-hub/internal/platform"
 )
 
+const (
+	defaultACPSessionLoadTimeout = 20 * time.Second
+	agySessionLoadTimeout        = 90 * time.Second
+)
+
+// Antigravity boots its backend and fetches cloud account/model information on
+// the first session RPC of each fresh ACP process (not during initialize).
+// Match the creation startup budget so resuming or reading history on a cold
+// process is not cut off at 20s.
+func acpSessionLoadTimeout(provider string) time.Duration {
+	if model.NormalizeProvider(provider) == model.ProviderAgy {
+		return agySessionLoadTimeout
+	}
+	return defaultACPSessionLoadTimeout
+}
+
 func (a *Service) acpChatOptions(ctx context.Context, provider string) map[string]any {
 	defaults, _ := a.conversationPreferencesForProvider(ctx, provider)
 	catalog, _ := a.acpOptionsCatalog(ctx, provider, false)
@@ -92,7 +108,7 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 	if a.Execution.Remote != nil {
 		return history, fmt.Errorf("暂不支持在远端 WSL 环境读取 %s 对话历史", model.ProviderName(record.Provider))
 	}
-	loadCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	loadCtx, cancel := context.WithTimeout(ctx, acpSessionLoadTimeout(record.Provider))
 	defer cancel()
 	c, _, err := a.openACP(loadCtx, record.Provider)
 	if err != nil {
@@ -132,7 +148,12 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 	return history, nil
 }
 
-func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.LaunchPlan, initial *acp.SessionSetupResult, prompt turnPrompt) {
+type acpTurnInit struct {
+	setup      acp.SessionSetupResult
+	connCancel context.CancelFunc
+}
+
+func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.LaunchPlan, initial *acpTurnInit, prompt turnPrompt) {
 	defer traceRun(ctx, run)()
 	if plan.ManagedBindings {
 		plan.AdditionalDirectories = nil
@@ -141,10 +162,18 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 	defer run.finishLocalTurn()
 
 	c, _ := run.connection.(acp.Client)
+	var connCancel context.CancelFunc
+	if initial != nil {
+		connCancel = initial.connCancel
+	}
 	loaded := initial != nil
+	parked := false
 	defer func() {
-		if c != nil {
-			acp.CloseSession(c, run.session, loaded && run.provider != model.ProviderCursor && ctx.Err() == nil)
+		if c != nil && !parked {
+			acp.CloseSession(c, run.session, loaded && run.provider != model.ProviderCursor && ctx.Err() == nil && acp.ClientAlive(c))
+			if connCancel != nil {
+				connCancel()
+			}
 		}
 	}()
 	if a.Execution.Remote != nil {
@@ -161,53 +190,77 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 		return
 	}
 
-	replay := newACPUpdateReducer()
-	var setup acp.SessionSetupResult
+	flags := a.acpFlags(run.provider, run.settings.Permission, plan.AdditionalDirectories)
+	flagsKey := acpFlagsKey(flags)
+	var cat acp.OptionCatalog
+	baseTurnSeq := 0
 	if initial != nil {
-		setup = *initial
+		cat = a.acpCatalogFromSetup(run.provider, initial.setup)
 	}
 	if c == nil {
-		flags := a.acpFlags(run.provider, run.settings.Permission, plan.AdditionalDirectories)
-		var err error
-		c, _, err = a.openACP(ctx, run.provider, flags...)
-		if err != nil {
-			run.fail(err.Error())
-			return
-		}
-		c = acp.InspectPrompts(c, &a.PromptInspector, run.session)
-		run.mu.Lock()
-		run.connection = c
-		run.mu.Unlock()
-		resumeCtx, endResume := context.WithTimeout(ctx, 20*time.Second)
-		resumeParams := map[string]any{
-			"sessionId":  run.session,
-			"cwd":        plan.Cwd,
-			"mcpServers": []any{},
-		}
-		if len(plan.AdditionalDirectories) > 0 {
-			resumeParams["additionalDirectories"] = plan.AdditionalDirectories
-		}
-		setup, err = acp.ReplaySession(resumeCtx, c, run.session, resumeParams, func(event acp.SessionUpdate) { replay.apply(event) })
-		endResume()
-		if err != nil {
-			if acp.IsAuthRequired(err) {
-				run.fail(acpLoginAdvice(run.provider))
-			} else {
-				run.fail("无法恢复 " + model.ProviderName(run.provider) + " 对话：" + err.Error())
+		if warm, ok := a.acpIdle.take(run.session, run.provider, plan.Cwd, flagsKey); ok {
+			c = warm.client
+			connCancel = warm.cancel
+			cat = warm.catalog
+			baseTurnSeq = warm.turnSeq
+			loaded = true
+			run.mu.Lock()
+			run.connection = c
+			run.mu.Unlock()
+		} else {
+			connCtx, cancelConn := context.WithCancel(context.Background())
+			connCancel = cancelConn
+			stopOpen := context.AfterFunc(ctx, connCancel)
+			var err error
+			c, _, err = a.openACP(connCtx, run.provider, flags...)
+			openCanceled := !stopOpen()
+			if err != nil {
+				connCancel()
+				connCancel = nil
+				run.fail(err.Error())
+				return
 			}
-			return
+			if openCanceled {
+				run.fail("页面对话已停止，请刷新历史检查进展")
+				return
+			}
+			c = acp.InspectPrompts(c, &a.PromptInspector, run.session)
+			run.mu.Lock()
+			run.connection = c
+			run.mu.Unlock()
+			replay := newACPUpdateReducer()
+			resumeCtx, endResume := context.WithTimeout(ctx, acpSessionLoadTimeout(run.provider))
+			resumeParams := map[string]any{
+				"sessionId":  run.session,
+				"cwd":        plan.Cwd,
+				"mcpServers": []any{},
+			}
+			if len(plan.AdditionalDirectories) > 0 {
+				resumeParams["additionalDirectories"] = plan.AdditionalDirectories
+			}
+			setup, err := acp.ReplaySession(resumeCtx, c, run.session, resumeParams, func(event acp.SessionUpdate) { replay.apply(event) })
+			endResume()
+			if err != nil {
+				if acp.IsAuthRequired(err) {
+					run.fail(acpLoginAdvice(run.provider))
+				} else {
+					run.fail("无法恢复 " + model.ProviderName(run.provider) + " 对话：" + err.Error())
+				}
+				return
+			}
+			cat = a.acpCatalogFromSetup(run.provider, setup)
+			baseTurnSeq = replay.turnSeq
+			loaded = true
 		}
-		loaded = true
 	}
 
-	cat := a.acpCatalogFromSetup(run.provider, setup)
 	if err := applyACPTurnSettings(ctx, c, run.session, &cat, run.settings); err != nil {
 		run.fail(err.Error())
 		return
 	}
 	chatCtx := buildACPChatContext(run.provider, plan, cat, run.settings)
 	reducer := newACPUpdateReducer()
-	reducer.turnSeq = replay.turnSeq
+	reducer.turnSeq = baseTurnSeq
 	reducer.live = true
 	reducer.startTurn(prompt.text, prompt.images, "")
 	stopping := false
@@ -279,6 +332,19 @@ func (a *Service) driveACPTurn(ctx context.Context, run *ChatRun, plan model.Lau
 		receiptErr = a.Execution.Store.ConfirmInputAndTouchSession(context.WithoutCancel(ctx), run.session, prompt.receipt, now)
 	} else {
 		_ = a.Execution.Store.TouchSession(ctx, run.session, now)
+	}
+	if c != nil && loaded && promptErr == nil && !run.stopRequested && ctx.Err() == nil && result.StopReason != "cancelled" && acp.ClientAlive(c) {
+		parked = true
+		a.acpIdle.park(&idleACPSession{
+			provider:  run.provider,
+			sessionID: run.session,
+			cwd:       plan.Cwd,
+			flagsKey:  flagsKey,
+			client:    c,
+			cancel:    connCancel,
+			catalog:   cat,
+			turnSeq:   reducer.turnSeq,
+		})
 	}
 	run.change(func(s *ChatState) {
 		if receiptErr != nil {
@@ -355,6 +421,8 @@ func applyACPTurnSettings(ctx context.Context, c acp.Client, sessionID string, c
 			}
 			if len(updated.ConfigOptions) > 0 {
 				*cat = acp.CatalogFromSetup(updated)
+			} else {
+				cat.CurrentModel = settings.Model
 			}
 		} else {
 			if err := c.Call(callCtx, "session/set_model", map[string]any{
@@ -363,6 +431,7 @@ func applyACPTurnSettings(ctx context.Context, c acp.Client, sessionID string, c
 			}, nil); err != nil {
 				return fmt.Errorf("切换模型失败：%w", err)
 			}
+			cat.CurrentModel = settings.Model
 		}
 	}
 	if settings.Effort != "" && cat.EffortConfigID == "" {
@@ -376,6 +445,7 @@ func applyACPTurnSettings(ctx context.Context, c acp.Client, sessionID string, c
 		}, nil); err != nil {
 			return fmt.Errorf("设置思考强度失败：%w", err)
 		}
+		cat.CurrentEffort = settings.Effort
 	}
 	if settings.Mode != "" && settings.Mode != cat.CurrentMode {
 		if cat.ModeConfigID != "" {
@@ -394,6 +464,7 @@ func applyACPTurnSettings(ctx context.Context, c acp.Client, sessionID string, c
 				return fmt.Errorf("切换工作模式失败：%w", err)
 			}
 		}
+		cat.CurrentMode = settings.Mode
 	}
 	return nil
 }

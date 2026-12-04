@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS conversation_drafts (key TEXT PRIMARY KEY,payload TEX
 CREATE TABLE IF NOT EXISTS conversation_input_requests (session_id TEXT NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,status TEXT NOT NULL,PRIMARY KEY(session_id,request_id));
 CREATE TABLE IF NOT EXISTS conversation_create_requests (
  request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, session_id TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS conversation_create_failures (
+ request_id TEXT PRIMARY KEY REFERENCES conversation_create_requests(request_id) ON DELETE CASCADE, code TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS codex_cloud_sessions (
  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
  thread_id TEXT NOT NULL, account_identity TEXT NOT NULL, environment_name TEXT NOT NULL, model TEXT NOT NULL);

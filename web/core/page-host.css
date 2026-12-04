@@ -107,6 +107,18 @@ body[data-right-panel-open]:not([data-right-panel-overlay]) .workspace-pages { r
 }
 html[data-workhub-desktop] .workspace-right-panel { top: 0; }
 body[data-right-panel-overlay] .workspace-right-panel { z-index: 16; }
+.workspace-drawer-backdrop {
+  position: fixed;
+  inset: 0 0 0 var(--workspace-navigation-width, 280px);
+  z-index: 14;
+  background: color-mix(in srgb, var(--yolu-foreground) 6%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-right-panel-overlay]:not([data-resource-focus]) .workspace-right-panel {
+    animation: workspace-drawer-in 160ms ease-out;
+  }
+  @keyframes workspace-drawer-in { from { transform: translateX(100%); } }
+}
 .workspace-right-panel-resize {
   position: fixed;
   top: 0;

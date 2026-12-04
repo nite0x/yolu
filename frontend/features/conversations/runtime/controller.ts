@@ -439,7 +439,16 @@ export class ChatController {
         if (result.accepted !== pending.request_id) throw new Error(uiText("补充消息未确认，草稿已保留"));
         chat = result.chat;
       } else if (!before.session) {
-        const result = await this.options.request<{session: Session; chat: ChatState}>("/api/sessions/new", {method: "POST", body: JSON.stringify(pending satisfies CreateSessionInput)});
+        const result = await this.options.request<{session: Session; chat: ChatState}>("/api/sessions/new", {method: "POST", body: JSON.stringify(pending satisfies CreateSessionInput)}).catch(async error => {
+          // Fetch can reject in the parent frame before agy finishes starting.
+          if (createProvider !== "agy" || !["TypeError", "TimeoutError", "NetworkError"].includes(error?.name)) throw error;
+          try {
+            return await this.options.request<{session: Session; chat: ChatState}>(`/api/session-creations/${encodeURIComponent(pending.request_id)}`);
+          } catch (receiptError) {
+            if ((receiptError as {code?: string})?.code === "agy_creation_timeout") throw receiptError;
+            throw new Error(uiText("与 Yolu 的连接中断，无法确认首条消息是否已发送。请先刷新对话列表，避免重复发送。"));
+          }
+        });
         const createdProvider = normalizeProvider(result.session.provider || createProvider);
         const session = {...result.session, provider: result.session.provider || createdProvider};
         this.update({session, provider: createdProvider, capabilities: defaultCapabilities(createdProvider, isCloudSession(session))}); this.options.created(session); chat = result.chat;

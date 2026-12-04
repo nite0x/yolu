@@ -28,6 +28,7 @@ var metadataTables = append(legacyAssistantTables, []metadataTable{
 	{"conversation_async_answers", "session_id,item_id,turn_id,fingerprint,status,request_id"},
 	{"conversation_drafts", "key,payload,updated_at"},
 	{"conversation_create_requests", "request_id,fingerprint,session_id"},
+	{"conversation_create_failures", "request_id,code"},
 }...)
 
 type MetadataSnapshot struct {

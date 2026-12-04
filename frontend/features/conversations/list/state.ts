@@ -26,6 +26,7 @@ export interface ConversationView {
   sessions: Session[]
   loading: boolean
   error: string
+  cloudErrors?: Map<string, string>
   checkedAt: number
   scrollTop: number
   creating: boolean
@@ -134,6 +135,8 @@ export function createConversationState({storage, scopeKey, sessionKey}: {
     },
     beginQuery(view: ConversationView, requestKey: string, environments: string[], activeEnvironment: () => string) {
       const sameScope = view.requestKey === requestKey
+      const cloudErrors = new Map(sameScope ? [...(view.cloudErrors ?? [])].filter(([id]) => environments.includes(id)) : [])
+      view.cloudErrors = cloudErrors
       const requestID = (view.requestID || 0) + 1
       Object.assign(view, {requestID, requestKey, loading: true, error: "", checkedAt: Date.now()})
       const results = new Map<string, Session[]>(), errors = new Map<string, string>()
@@ -156,13 +159,23 @@ export function createConversationState({storage, scopeKey, sessionKey}: {
           results.set(environment, sessions)
           return true
         },
-        receive(environment: string, sessions: Session[], error?: string) {
+        receive(environment: string, sessions: Session[], error?: string, errorProvider?: string) {
           if (!current()) return
-          if (!error || sessions.length) results.set(environment, sessions)
-          if (error) errors.set(environment, error)
+          if (error && errorProvider === "codex-cloud") {
+            cloudErrors.set(environment, error)
+            results.set(environment, sessions)
+          } else {
+            cloudErrors.delete(environment)
+            if (!error || sessions.length) results.set(environment, sessions)
+            if (error) errors.set(environment, error)
+          }
           record(environment, sessions, view.scope.kind === "all" && !view.directory && !view.archived)
         },
-        failed(environment: string, message: string) { if (current()) errors.set(environment, message) },
+        failed(environment: string, message: string) {
+          if (!current()) return
+          cloudErrors.delete(environment)
+          errors.set(environment, message)
+        },
         settled(environment: string) { pending.delete(environment) },
         publish() {
           if (!current()) return false

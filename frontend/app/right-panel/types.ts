@@ -46,6 +46,7 @@ export interface RightPanelTabInput {
 export interface RightPanelState {
   open: boolean
   width: number
+  docked?: boolean
   focusReturnMode?: "side" | "expanded"
   displayMode?: ResourceDisplayMode
   widthCustomized?: boolean
@@ -56,6 +57,7 @@ export interface RightPanelState {
 export interface PersistedRightPanelState {
   open: boolean
   width: number
+  docked?: boolean
   focusReturnMode?: "side" | "expanded"
   displayMode?: ResourceDisplayMode
   widthCustomized?: boolean

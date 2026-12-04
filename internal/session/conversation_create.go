@@ -16,6 +16,9 @@ type CreationResult struct {
 }
 
 func creationProviderFailure(status int, err error) error {
+	if errors.Is(err, errAgyCreationTimeout) {
+		return conversationFailure(status, agyCreationTimeoutCode, err.Error())
+	}
 	if status == 500 {
 		return conversationStorageFailure(err)
 	}
@@ -67,6 +70,9 @@ func (a *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	existing, err := a.createdSessionID(ctx, key, fingerprint)
 	if err == nil {
 		return CreationResult{SessionID: existing, Status: 200}, nil
+	}
+	if errors.Is(err, errAgyCreationTimeout) {
+		return CreationResult{}, creationProviderFailure(503, err)
 	}
 	if errors.Is(err, errCreationUncertain) || errors.Is(err, errCreationMismatch) {
 		return CreationResult{}, conversationFailure(409, creationReceiptCode(err), err.Error())

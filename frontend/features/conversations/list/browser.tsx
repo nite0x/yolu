@@ -93,7 +93,12 @@ export function SessionBrowser() {
           <ListCreateButton id="newBrowserSession" data-conversation-action="new" label={uiText("新建对话")} icon={<SquarePen aria-hidden="true" />} />
         </>} />
         <div id="sessionActiveFilterLabel" className="session-active-filter-label" hidden><span id="sessionActiveFilterText" /><button type="button" data-conversation-action="clear-scope-filters" aria-label={uiText("清除范围与筛选")} title={uiText("清除范围与筛选")}><X aria-hidden="true" /></button></div>
-      </div><div id="sessionBrowserError" role="alert" hidden /><div className="session-browser-list-scroll"><section id="sessionBrowserList" aria-label={uiText("对话结果")} /></div></aside>
+      </div><div id="sessionBrowserError" role="alert" hidden />
+      <details id="sessionCloudWarning" hidden>
+        <summary>{uiText("Codex Cloud 对话未能刷新")}</summary>
+        <pre /><button type="button" data-conversation-action="refresh" className="session-error-retry">{uiText("重新加载")}</button>
+      </details>
+      <div className="session-browser-list-scroll"><section id="sessionBrowserList" aria-label={uiText("对话结果")} /></div></aside>
       {/* biome-ignore lint/a11y/useSemanticElements: This focusable separator adjusts pane size through pointer and keyboard input. */}
       <div id="sessionBrowserResize" className="session-browser-resize" role="separator" tabIndex={0} aria-label={uiText("调整对话列表宽度")} aria-orientation="vertical" aria-controls="sessionBrowserListPane" aria-valuemin={220} aria-valuemax={520} aria-valuenow={280} />
       <section className="session-browser-detail" aria-label={uiText("对话详情")}>

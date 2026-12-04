@@ -99,6 +99,9 @@ test('unrelated layout refreshes retain resource renders while overlay and tab c
   open(h, {route:'/projects',environment:'local',title:'Projects'});
   const frame = h.w.document.querySelector('.resource-page-frame');
   assert(frame);
+  assert.equal(h.rightPanels.at(-1).overlay, true);
+  h.rightPanels.at(-1).onSetDocked(true);
+  assert.equal(h.rightPanels.at(-1).overlay, false);
   const count = h.rightPanels.length;
   for (let index = 0; index < 5; index++) h.w.dispatchEvent(new h.w.Event('resize'));
   assert.equal(h.rightPanels.length, count);
@@ -493,13 +496,13 @@ test('macOS reserves its native buttons when the sidebar narrows or collapses', 
   const h = harness(t, '#/sessions', {desktop:true});
   h.w.document.documentElement.setAttribute('data-workhub-platform', 'macos');
   const list = h.splitters.find(options => options.handle.className === 'workspace-shared-list-resize');
-  list.resize(240);
+  list.resize(299);
   list.commit();
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '72px');
   h.chrome.at(-1).props.toggleSidebar();
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '84px');
   h.chrome.at(-1).props.toggleSidebar();
-  list.resize(280);
+  list.resize(300);
   list.commit();
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '36px');
 });

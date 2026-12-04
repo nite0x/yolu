@@ -38,6 +38,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{session}/context", s.ChatContextHandler)
 	mux.HandleFunc("POST /api/sessions/{session}/manage", s.ManageSessionHandler)
 	mux.HandleFunc("POST /api/sessions/{session}/chat/steer", s.ChatSteerHandler)
+	mux.HandleFunc("GET /api/session-creations/{request}", s.CreationReceiptHandler)
 	mux.HandleFunc("POST /api/sessions/new", s.NewSessionHandler)
 	mux.HandleFunc("POST /api/sessions/merge-terminal", s.MergeAIHandler)
 	mux.HandleFunc("POST /api/sessions/{session}/resume", s.ResumeSessionHandler)

@@ -506,6 +506,12 @@ function renderConversationList() {
   ].join('');
   count.setAttribute('aria-label', countLabel);
   count.title = countLabel;
+  const cloudWarning = $('#sessionCloudWarning');
+  const cloudDetail = [...(view.cloudErrors?.values() || [])].join('\n');
+  cloudWarning.hidden = !cloudDetail;
+  if (!cloudDetail) cloudWarning.open = false;
+  const cloudMessage = cloudWarning.querySelector('pre');
+  if (cloudMessage.textContent !== cloudDetail) cloudMessage.textContent = cloudDetail;
   $('#sessionBrowserError').hidden = !view.error;
   const errorMarkup = view.error ? uiText("<strong>{0}</strong><p>{1}</p><button type=\"button\" data-conversation-action=\"refresh\" class=\"session-error-retry\">重新加载</button><details><summary>错误详情</summary><pre>{2}</pre></details>", view.sessions.length ? uiText("部分对话未能刷新") : uiText("暂时无法读取对话"), view.sessions.length ? uiText("保留上次结果，你可以继续查看已有对话。") : uiText("检查执行环境连接后重试。"), esc(view.error)) : '';
   if ($('#sessionBrowserError').innerHTML !== errorMarkup) $('#sessionBrowserError').innerHTML = errorMarkup;
@@ -687,7 +693,8 @@ async function refreshConversations(force = false) {
       const result = await conversationRequests.load(api, environment, params.toString(), force);
       if (!current()) return;
       const sessions = conversationListedSessions(result, environment);
-      query.receive(environment, sessions, result.error ? environmentName(environment) + '：' + result.error : undefined);
+      const error = result.error ? environmentName(environment) + '：' + result.error : undefined;
+      query.receive(environment, sessions, error, result.error_provider);
     } catch (error) {
       if (!current()) return;
       query.failed(environment, environmentName(environment) + '：' + error.message);

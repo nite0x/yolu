@@ -65,6 +65,9 @@ func (a *Service) ManageSessionHandler(w http.ResponseWriter, r *http.Request) {
 					httpx.DbError(w, err)
 					return
 				}
+				if input.Action == "archive" {
+					a.acpIdle.evict(record.ID)
+				}
 			}
 			break
 		}

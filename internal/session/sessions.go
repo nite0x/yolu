@@ -111,10 +111,13 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.DbError(w, err)
 		return
 	}
-	respond := func(sessions []model.Session, cause error) {
+	respond := func(sessions []model.Session, cause error, provider string) {
 		result := map[string]any{"sessions": sessions}
 		if cause != nil {
 			result["error"] = cause.Error()
+			if provider != "" {
+				result["error_provider"] = provider
+			}
 		}
 		httpx.WriteJSON(w, 200, result)
 	}
@@ -130,7 +133,7 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cached = filtered
-		respond(cached, cause)
+		respond(cached, cause, "")
 	}
 	if codexErr != nil && len(agyFound) == 0 && (agyErr != nil || !hasProviderSessions(cached, model.ProviderAgy)) && len(cursorFound) == 0 && (cursorErr != nil || !hasProviderSessions(cached, model.ProviderCursor)) {
 		failure(codexErr)
@@ -222,7 +225,7 @@ func (a *Service) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 	if !hasProviderSessions(cached, model.ProviderCodexCloud) {
 		cloudErr = nil
 	}
-	respond(sessions, cloudErr)
+	respond(sessions, cloudErr, model.ProviderCodexCloud)
 }
 
 func (a *Service) cachedSessions(w http.ResponseWriter, scope sessionScope, archived bool) {

@@ -74,6 +74,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   rightPanelContainer.id = 'workspaceRightPanel';
   rightPanelContainer.className = 'workspace-right-panel';
   rightPanelContainer.hidden = true;
+  const drawerBackdrop = document.createElement('div');
+  drawerBackdrop.className = 'workspace-drawer-backdrop';
+  drawerBackdrop.hidden = true;
+  drawerBackdrop.setAttribute('aria-hidden', 'true');
+  drawerBackdrop.addEventListener('click', collapseRightPanel);
   const rightPanelResize = document.createElement('div');
   rightPanelResize.className = 'workspace-right-panel-resize';
   rightPanelResize.setAttribute('role', 'separator');
@@ -86,7 +91,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const dragGhost = document.createElement('div');
   dragGhost.className = 'workspace-drag-ghost';
   dragGhost.hidden = true;
-  document.body.append(rightPanelContainer, rightPanelResize, dragGhost);
+  document.body.append(drawerBackdrop, rightPanelContainer, rightPanelResize, dragGhost);
 
   const layoutSaveStatus = document.createElement('div');
   layoutSaveStatus.className = 'workspace-layout-save-status';
@@ -137,7 +142,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     conversationMeta.set(id, meta);
   }
 
-  let rightPanelLiveWidth = rightPanelStore.getState().width;
+  // A host render may run between pointermove and pointerup. Keep the pending
+  // width separate from the saved preference until the splitter commits.
+  let pendingRightWidth;
   let rightPanelResizeWired = false;
   const rightPanelBounds = () => {
     const leftReserve = navigationWidth();
@@ -147,8 +154,16 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   let rightResizeFrame = 0;
   const paintRightWidth = () => {
     rightResizeFrame = 0;
-    document.body.style.setProperty('--workspace-right-panel-width', rightPanelLiveWidth + 'px');
+    document.body.style.setProperty('--workspace-right-panel-width', pendingRightWidth + 'px');
   };
+  function commitRightWidth(width) {
+    if (rightPanelStore.getState().displayMode === 'expanded' && width < rightPanelBounds().max) {
+      rightPanelStore.setDisplayMode('side');
+    }
+    rightPanelStore.setWidth(width);
+    schedulePersist();
+    renderLayout();
+  }
   function ensureRightPanelResize() {
     if (rightPanelResizeWired) return;
     rightPanelResizeWired = true;
@@ -160,24 +175,19 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       direction: -1,
       bounds: rightPanelBounds,
       resize: width => {
-        rightPanelLiveWidth = Math.round(width);
+        pendingRightWidth = Math.round(width);
         if (typeof requestAnimationFrame !== 'function') paintRightWidth();
         else if (!rightResizeFrame) rightResizeFrame = requestAnimationFrame(paintRightWidth);
       },
       commit: () => {
         if (rightResizeFrame) { cancelAnimationFrame(rightResizeFrame); rightResizeFrame = 0; }
-        rightPanelStore.setWidth(rightPanelLiveWidth);
-        paintRightWidth();
-        schedulePersist();
-        renderLayout();
+        const width = pendingRightWidth;
+        pendingRightWidth = undefined;
+        commitRightWidth(width);
       },
     });
     rightPanelResize.addEventListener('dblclick', () => {
-      rightPanelLiveWidth = Math.min(rightPanelEngine.defaultWidth, rightPanelBounds().max);
-      rightPanelStore.setWidth(rightPanelLiveWidth);
-      paintRightWidth();
-      schedulePersist();
-      renderLayout();
+      commitRightWidth(Math.min(rightPanelEngine.defaultWidth, rightPanelBounds().max));
     });
   }
 
@@ -230,7 +240,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   function rightPanelOverlay() {
     const st = rightPanelStore.getState();
     if (!st.open) return false;
-    if (st.displayMode === 'focus') return true;
+    if (!st.docked || st.displayMode === 'focus') return true;
     const leftReserve = navigationWidth();
     return innerWidth - leftReserve - st.width < 360;
   }
@@ -409,17 +419,44 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     return workspace;
   }
 
+  // Settings frames use the same store and layout persistence as the panel toolbar.
+  window.WorkHubResourcePanel = {
+    current: () => !!rightPanelStore.getState().docked,
+    subscribe: rightPanelStore.subscribe,
+    apply(docked) {
+      rightPanelStore.setDocked(docked);
+      schedulePersist();
+      renderLayout();
+    },
+  };
+  let drawerOpener;
+  function collapseRightPanel() {
+    const restore = rightPanelOverlay();
+    rightPanelStore.setOpen(false);
+    schedulePersist();
+    renderLayout();
+    if (restore) {
+      const target = drawerOpener?.isConnected && drawerOpener.getClientRects().length ? drawerOpener : currentPage()?.frame;
+      target?.focus({preventScroll:true});
+    }
+    drawerOpener = null;
+  }
   let renderedRightPanelState, renderedRightPanelOverlay;
   function renderRightPanel() {
     const state = rightPanelStore.getState();
     if (state.open) ensureRightPanelResize();
     const overlay = rightPanelOverlay();
-    const width = state.displayMode === 'expanded' ? Math.max(state.width, rightPanelBounds().max) : state.width;
-    rightPanelLiveWidth = width;
+    const width = pendingRightWidth ?? (state.displayMode === 'expanded' ? Math.max(state.width, rightPanelBounds().max) : state.width);
     document.body.style.setProperty('--workspace-right-panel-width', width + 'px');
     document.body.toggleAttribute('data-resource-focus', state.open && state.displayMode === 'focus');
     document.body.toggleAttribute('data-right-panel-open', state.open);
     document.body.toggleAttribute('data-right-panel-overlay', state.open && overlay);
+    const opening = state.open && rightPanelContainer.hidden;
+    if (opening) {
+      drawerOpener = document.activeElement;
+      if (drawerOpener?.tagName === 'IFRAME') drawerOpener = drawerOpener.contentDocument?.activeElement || drawerOpener;
+    }
+    drawerBackdrop.hidden = !state.open || !overlay || state.displayMode === 'focus';
     rightPanelContainer.hidden = !state.open;
     rightPanelResize.hidden = !state.open || overlay || state.displayMode === 'focus';
     // Pane focus and geometry changes still update the host styles above, but
@@ -478,13 +515,11 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
               }
             },
             onFullPage: tab => { rightPanelStore.setOpen(false); openPage(rightPanelEngine.snapshot(tab), true); schedulePersist(); },
-            onCollapse: () => {
-              rightPanelStore.setOpen(false);
-              schedulePersist();
-              renderLayout();
-            },
+            onSetDocked: window.WorkHubResourcePanel.apply,
+            onCollapse: collapseRightPanel,
           },
     );
+    if (opening && overlay) rightPanelContainer.querySelector('[role="tab"][aria-selected="true"], .right-panel-icon-button')?.focus({preventScroll:true});
     renderedRightPanelState = state;
     renderedRightPanelOverlay = overlay;
   }
@@ -1027,8 +1062,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
     const frameHasModal = !!event.currentTarget?.querySelector?.('dialog[open]');
     const resources = rightPanelStore.getState();
-    if (event.key === 'Escape' && resources.open && resources.displayMode === 'focus' && !frameHasModal && !document.getElementById('globalSearch')?.open) {
+    if (event.key === 'Escape' && resources.open && rightPanelOverlay() && !navigation?.modalOpen && !frameHasModal && !document.getElementById('globalSearch')?.open) {
       event.preventDefault();
+      if (resources.displayMode !== 'focus') { collapseRightPanel(); return; }
       rightPanelStore.setDisplayMode(resources.focusReturnMode || 'side');
       schedulePersist(); renderLayout(); return;
     }
@@ -1449,6 +1485,10 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (isFileSnapshot(clean)) {
       openRightFileTab(clean);
       return;
+    }
+    if (clean.route.startsWith('/settings') && rightPanelOverlay()) {
+      rightPanelStore.setOpen(false);
+      schedulePersist();
     }
     if (clean.route === '/sessions' || isTerminal(clean)) {
       conversationsVisible = true;
