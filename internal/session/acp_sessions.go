@@ -17,16 +17,24 @@ import (
 
 const (
 	defaultACPSessionLoadTimeout = 20 * time.Second
+	agyHistoryLoadTimeout        = 50 * time.Second // Stay below macOS WKWebView's 60s fetch timeout.
 	agySessionLoadTimeout        = 90 * time.Second
 )
 
 // Antigravity boots its backend and fetches cloud account/model information on
 // the first session RPC of each fresh ACP process (not during initialize).
-// Match the creation startup budget so resuming or reading history on a cold
-// process is not cut off at 20s.
+// Match the creation startup budget for async turn resume, and stay safely
+// under WKWebView's 60s HTTP request timeout for synchronous history fetches.
 func acpSessionLoadTimeout(provider string) time.Duration {
 	if model.NormalizeProvider(provider) == model.ProviderAgy {
 		return agySessionLoadTimeout
+	}
+	return defaultACPSessionLoadTimeout
+}
+
+func acpHistoryLoadTimeout(provider string) time.Duration {
+	if model.NormalizeProvider(provider) == model.ProviderAgy {
+		return agyHistoryLoadTimeout
 	}
 	return defaultACPSessionLoadTimeout
 }
@@ -108,16 +116,33 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 	if a.Execution.Remote != nil {
 		return history, fmt.Errorf("暂不支持在远端 WSL 环境读取 %s 对话历史", model.ProviderName(record.Provider))
 	}
-	loadCtx, cancel := context.WithTimeout(ctx, acpSessionLoadTimeout(record.Provider))
+	isFullText := len(fullText) > 0 && fullText[0]
+	loadCtx, cancel := context.WithTimeout(ctx, acpHistoryLoadTimeout(record.Provider))
 	defer cancel()
-	c, _, err := a.openACP(loadCtx, record.Provider)
+	var flags []string
+	if !isFullText {
+		defaults, _ := a.conversationPreferencesForProvider(loadCtx, record.Provider)
+		flags = a.acpFlags(record.Provider, defaults.Permission, nil)
+	}
+	connCtx, connCancel := context.WithCancel(context.Background())
+	stopLoadCancel := context.AfterFunc(loadCtx, connCancel)
+	c, _, err := a.openACP(connCtx, record.Provider, flags...)
 	if err != nil {
+		stopLoadCancel()
+		connCancel()
 		return history, err
 	}
-	defer acp.CloseSession(c, record.ID, record.Provider != model.ProviderCursor)
+	parked := false
+	defer func() {
+		stopLoadCancel()
+		if !parked {
+			acp.CloseSession(c, record.ID, record.Provider != model.ProviderCursor && acp.ClientAlive(c))
+			connCancel()
+		}
+	}()
 
 	reducer := newACPUpdateReducer()
-	reducer.fullText = len(fullText) > 0 && fullText[0]
+	reducer.fullText = isFullText
 	setup, err := acp.ReplaySession(loadCtx, c, record.ID, map[string]any{
 		"sessionId":  record.ID,
 		"cwd":        record.Cwd,
@@ -127,6 +152,19 @@ func (a *Service) readACPSessionHistory(ctx context.Context, record model.Sessio
 		return history, err
 	}
 	cat := a.acpCatalogFromSetup(record.Provider, setup)
+	if !isFullText && stopLoadCancel() && !a.ChatBusy(record.ID) && acp.ClientAlive(c) {
+		parked = true
+		a.acpIdle.park(&idleACPSession{
+			provider:  model.NormalizeProvider(record.Provider),
+			sessionID: record.ID,
+			cwd:       record.Cwd,
+			flagsKey:  acpFlagsKey(flags),
+			client:    acp.InspectPrompts(c, &a.PromptInspector, record.ID),
+			cancel:    connCancel,
+			catalog:   cat,
+			turnSeq:   reducer.turnSeq,
+		})
+	}
 	history.Session.Model = cat.CurrentModel
 	history.Session.Effort = cat.CurrentEffort
 	if reducer.title != "" && record.TitleSource != "manual" {

@@ -319,7 +319,9 @@ func (a *Service) SessionHistoryHandler(w http.ResponseWriter, r *http.Request) 
 	if model.IsACPProvider(model.NormalizeProvider(record.Provider)) {
 		history, err := a.readACPSessionHistory(r.Context(), record)
 		if err != nil {
-			httpx.WriteErrorCode(w, 503, acpHistoryErrorCode(err), "无法读取 "+model.ProviderName(record.Provider)+" 对话历史："+err.Error())
+			code := acpHistoryErrorCode(err)
+			httpx.RequestLogger(r.Context()).Warn("ACP session history load failed", "session_id", record.ID, "provider", record.Provider, "code", code, "error", err)
+			httpx.WriteErrorCode(w, 503, code, "无法读取 "+model.ProviderName(record.Provider)+" 对话历史："+err.Error())
 			return
 		}
 		a.prepareHistoryMedia(record.ID, history.Entries)

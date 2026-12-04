@@ -184,9 +184,11 @@ func TestAgySessionLoadUsesColdBootTimeoutBudget(t *testing.T) {
 		t.Fatalf("readACPSessionHistory failed: %v", err)
 	}
 	historyBudget := <-client.loadDeadline
-	if historyBudget < 60*time.Second || historyBudget > agySessionLoadTimeout+time.Second {
-		t.Fatalf("expected Antigravity history load budget near %v, got %v", agySessionLoadTimeout, historyBudget)
+	if historyBudget < 40*time.Second || historyBudget > agyHistoryLoadTimeout+time.Second {
+		t.Fatalf("expected Antigravity history load budget near %v, got %v", agyHistoryLoadTimeout, historyBudget)
 	}
+	// Evict the connection warmed by history load so StartTurn exercises cold session/load.
+	a.acpIdle.evict(record.ID)
 
 	state, status, err := a.StartTurn(context.Background(), record.ID, StartTurnInput{
 		Text:      "follow up",

@@ -176,3 +176,41 @@ func TestACPKeepAliveEvictedOnArchive(t *testing.T) {
 		t.Fatal("archiving conversation did not evict its idle ACP client")
 	}
 }
+
+func TestACPHistoryLoadWarmsKeepAliveForFollowUpTurn(t *testing.T) {
+	a, q, _, _ := chatFixture(t)
+	rec := model.Session{ID: "agy-history-warm", Provider: model.ProviderAgy, Name: "History warm", Cwd: q.Path, Source: model.ProviderAgy}
+	if err := a.Execution.Store.SaveSession(rec); err != nil {
+		t.Fatal(err)
+	}
+	var opens atomic.Int32
+	var client *trackedACPClient
+	a.openAgy = func(ctx context.Context, flags ...string) (acp.Client, acp.InitializeResult, error) {
+		opens.Add(1)
+		client = newTrackedACPClient(q.Path, rec.ID)
+		return client, acp.InitializeResult{}, nil
+	}
+
+	if _, err := a.readACPSessionHistory(context.Background(), rec); err != nil {
+		t.Fatalf("readACPSessionHistory failed: %v", err)
+	}
+	if client == nil || client.closed.Load() {
+		t.Fatal("history load did not park warm ACP client")
+	}
+
+	defaults, _ := a.conversationPreferencesForProvider(context.Background(), model.ProviderAgy)
+	_, status, err := a.StartTurn(context.Background(), rec.ID, StartTurnInput{
+		Text:      "follow up after history load",
+		RequestID: "history-warm-1",
+		Settings:  TurnSettings{Permission: defaults.Permission},
+	})
+	if err != nil || status != 202 {
+		t.Fatalf("StartTurn failed: status=%d err=%v", status, err)
+	}
+	awaitSessionRun(t, a, rec.ID, func(s ChatState) bool { return s.Status == "running" && s.ID == "history-warm-1" })
+	client.promptGate <- acp.PromptResult{StopReason: "end_turn"}
+	awaitSessionRun(t, a, rec.ID, func(s ChatState) bool { return !s.Busy && s.ID == "history-warm-1" })
+	if opens.Load() != 1 {
+		t.Fatalf("expected StartTurn to reuse history-warmed ACP process, got %d opens", opens.Load())
+	}
+}
