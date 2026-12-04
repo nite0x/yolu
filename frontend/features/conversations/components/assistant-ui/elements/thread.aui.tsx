@@ -220,7 +220,7 @@ const ThreadRoot: FC<ThreadProps & {isEmpty: boolean; autoFocus: boolean}> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "aui-thread-viewport-footer relative bg-background flex flex-col gap-2 overflow-visible pb-4 md:pb-6",
+              "aui-thread-viewport-footer relative bg-background flex flex-col gap-2 overflow-visible pb-6",
               docked &&
                 "sticky bottom-0 rounded-t-(--composer-radius)",
             )}

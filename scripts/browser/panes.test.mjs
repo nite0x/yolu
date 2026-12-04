@@ -77,6 +77,20 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} project title d
   assert.equal(primary.project_id,app.project.id);
   assert.equal(primary.directory,app.repository);
   await expect(newDraft.getByText('Reviewed the selected directory.',{exact:true})).toBeVisible();
+  // Unequal split pane widths across the 48rem breakpoint must keep composer position and height aligned.
+  const divider=await page.locator('.pane-layout-divider').first().boundingBox();
+  assert(divider);
+  await page.mouse.move(divider.x+divider.width/2,divider.y+divider.height/2);
+  await page.mouse.down();
+  await page.mouse.move(divider.x+divider.width/2-350,divider.y+divider.height/2,{steps:8});
+  await page.mouse.up();
+  const paneBoxes=await frames.evaluateAll(list=>list.map(el=>el.getBoundingClientRect()).sort((a,b)=>a.x-b.x));
+  assert(paneBoxes[0].width<600 && paneBoxes[1].width>850,`expected unequal split widths, got ${paneBoxes.map(b=>b.width).join(', ')}`);
+  const composers=await Promise.all([0,1].map(i=>frames.nth(i).contentFrame().locator('[data-slot="aui_composer-shell"]').boundingBox()));
+  assert(composers[0] && composers[1]);
+  assert(Math.abs(composers[0].y-composers[1].y)<=1,`composer top misaligned: ${composers[0].y} vs ${composers[1].y}`);
+  assert(Math.abs(composers[0].height-composers[1].height)<=1,`composer height mismatch: ${composers[0].height} vs ${composers[1].height}`);
+  assert(Math.abs((composers[0].y+composers[0].height)-(composers[1].y+composers[1].height))<=1,`composer bottom misaligned`);
   await page.setViewportSize({width:900,height:1000});
   await expect(page.locator('#workspaceNarrowPanes')).toBeVisible();
   await expect(frames).toHaveCount(1);
