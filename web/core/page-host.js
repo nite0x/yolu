@@ -16,6 +16,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   const BUSY_STATUSES = new Set(['running', 'starting', 'waiting', 'stopping', 'handoff']);
   let navigation = null, compactNavigationOpen = false, conversationListWidth = 280;
   let conversationsVisible = false, conversationsPresented = false, appliedURL = location.href;
+  let activeTaskCount = 0;
   const panePages = new Map(); // Map<paneId, HostPage>
   const paneLastUsed = new Map(); // Map<paneId, number>
   const conversationMeta = new Map(); // Map<conversationId, PersistedConversationMeta>
@@ -61,7 +62,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       return response.json();
     },
     navigate(snapshot) {
-      dispatchOpen({snapshot});
+      dispatchOpen({snapshot}, activePaneId(), 'search');
       currentPage()?.frame.focus({preventScroll:true});
     },
   });
@@ -248,9 +249,13 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   let resizingPane;
   let liveListWidth;
   const renderedConversationListWidth = () => liveListWidth ?? sharedListWidth?.current() ?? conversationListWidth;
-  function rightPanelOverlay() {
+  function rightPanelVisible() {
     const st = rightPanelStore.getState();
-    if (!st.open) return false;
+    return st.open && conversationsVisible;
+  }
+  function rightPanelOverlay() {
+    if (!rightPanelVisible()) return false;
+    const st = rightPanelStore.getState();
     if (!st.docked || st.displayMode === 'focus') return true;
     const leftReserve = navigationWidth();
     return innerWidth - leftReserve - st.width < 360;
@@ -258,7 +263,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   function layoutViewport() {
     const box = pages.getBoundingClientRect?.();
     const st = rightPanelStore.getState();
-    const rightReserve = st.open && !rightPanelOverlay() ? st.width : 0;
+    const rightReserve = rightPanelVisible() && !rightPanelOverlay() ? st.width : 0;
     const fallbackWidth = Math.max(0, innerWidth - navigationWidth() - rightReserve);
     const fallbackHeight = Math.max(0, (typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 900));
     return {
@@ -456,31 +461,33 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
     drawerOpener = null;
   }
-  let renderedRightPanelState, renderedRightPanelOverlay;
+  let renderedRightPanelState, renderedRightPanelOverlay, renderedRightPanelVisible;
   function renderRightPanel() {
     const state = rightPanelStore.getState();
-    if (state.open) ensureRightPanelResize();
+    const visible = rightPanelVisible();
+    if (visible) ensureRightPanelResize();
     const overlay = rightPanelOverlay();
     const width = pendingRightWidth ?? (state.displayMode === 'expanded' ? Math.max(state.width, rightPanelBounds().max) : state.width);
     document.body.style.setProperty('--workspace-right-panel-width', width + 'px');
-    document.body.toggleAttribute('data-resource-focus', state.open && state.displayMode === 'focus');
-    document.body.toggleAttribute('data-right-panel-open', state.open);
-    document.body.toggleAttribute('data-right-panel-overlay', state.open && overlay);
-    const opening = state.open && rightPanelContainer.hidden;
+    document.body.toggleAttribute('data-resource-focus', visible && state.displayMode === 'focus');
+    document.body.toggleAttribute('data-right-panel-open', visible);
+    document.body.toggleAttribute('data-right-panel-overlay', visible && overlay);
+    const opening = visible && rightPanelContainer.hidden;
     if (opening) {
       drawerOpener = document.activeElement;
       if (drawerOpener?.tagName === 'IFRAME') drawerOpener = drawerOpener.contentDocument?.activeElement || drawerOpener;
     }
-    drawerBackdrop.hidden = !state.open || !overlay || state.displayMode === 'focus';
-    rightPanelContainer.hidden = !state.open;
-    rightPanelResize.hidden = !state.open || overlay || state.displayMode === 'focus';
+    drawerBackdrop.hidden = !visible || !overlay || state.displayMode === 'focus';
+    rightPanelContainer.hidden = !visible;
+    rightPanelResize.hidden = !visible || overlay || state.displayMode === 'focus';
     // Pane focus and geometry changes still update the host styles above, but
     // unchanged resource tabs do not need another synchronous React render.
-    if (state === renderedRightPanelState && overlay === renderedRightPanelOverlay) return;
+    if (state === renderedRightPanelState && overlay === renderedRightPanelOverlay && visible === renderedRightPanelVisible) return;
+    const effectiveState = visible === state.open ? state : {...state, open: visible};
     rightPanelEngine.render(
       rightPanelContainer,
       {
-            state,
+            state: effectiveState,
             overlay,
             onActivateTab: tabId => {
               rightPanelStore.activateTab(tabId);
@@ -511,7 +518,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
             onCloseOtherTabs: tabId => { rightPanelStore.closeOtherTabs(tabId); schedulePersist(); renderRightPanel(); renderChrome(); },
             onTogglePinned: tabId => { rightPanelStore.togglePinned(tabId); schedulePersist(); renderRightPanel(); },
             onDisplayMode: mode => { rightPanelStore.setDisplayMode(mode); schedulePersist(); renderLayout(); },
-            onPageOpen: message => dispatchOpen(message),
+            onPageOpen: message => dispatchOpen(message, activePaneId(), 'right-panel'),
+            onConversationsOpen: message => openParallelConversations(message.snapshots, message.dockResource),
             onShortcut: workspaceKeydown,
             onGlobalSearch: () => search.open(),
             onPageState: (tabId, snapshot) => {
@@ -537,6 +545,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (opening && overlay) rightPanelContainer.querySelector('[role="tab"][aria-selected="true"], .right-panel-icon-button')?.focus({preventScroll:true});
     renderedRightPanelState = state;
     renderedRightPanelOverlay = overlay;
+    renderedRightPanelVisible = visible;
   }
 
   function openRightFileTab(snapshot) {
@@ -545,9 +554,14 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     return openResourceTab({...clean, title:snapshot.title});
   }
 
-  function openResourceTab(snapshot) {
+  function openResourceTab(snapshot, options = {}) {
     const input = rightPanelEngine.fromSnapshot(snapshot);
     if (!input) return false;
+    conversationsVisible = true;
+    compactNavigationOpen = false;
+    if (options.preferDocked && !rightPanelStore.getState().docked) {
+      rightPanelStore.setDocked(true);
+    }
     const tab = rightPanelStore.openTab(input);
     if (!tab) {
       window.alert(uiText("已达到标签页上限，请先关闭不需要的标签页。"));
@@ -556,6 +570,23 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     schedulePersist();
     renderLayout();
     return true;
+  }
+
+  async function refreshActiveTaskCount(environment = currentPage()?.snapshot.environment || 'local') {
+    if (typeof fetch !== 'function') return;
+    try {
+      const response = await fetch('/api/tasks?archived=false', {
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': searchToken, 'X-Environment-ID': environment},
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!Array.isArray(data?.tasks)) return;
+      const count = data.tasks.filter(task => !task.parent_id && !task.archived && (task.status === 'running' || task.status === 'waiting')).length;
+      if (count !== activeTaskCount) {
+        activeTaskCount = count;
+        renderChrome();
+      }
+    } catch {}
   }
 
   function renderChrome() {
@@ -574,7 +605,8 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       canGoForward: visitIndex < visits.length - 1,
       back: () => travel(-1),
       forward: () => travel(1),
-      navigate: view => openPage({route:'/' + view, environment:page?.snapshot.environment || 'local'}),
+      navigate: view => openPage({route:'/' + view, environment:page?.snapshot.environment || 'local'}, true),
+      activeTaskCount,
       canCreateConversation: ready && !!navigator?.canCreateConversation,
       canSplitConversation: canSplitActive(),
       createConversation: placement => {
@@ -592,9 +624,10 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
         if (statuses.includes('pending')) return 'pending';
         return statuses.includes('updated') ? 'updated' : 'cancelled';
       },
-      rightPanelOpen: rpState.open,
+      rightPanelOpen: rightPanelVisible(),
       rightPanelTabCount: rpState.tabs.length,
       toggleRightPanel: () => {
+        conversationsVisible = true;
         rightPanelStore.toggleOpen();
         schedulePersist();
         renderLayout();
@@ -732,7 +765,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
 
   function syncNativeWindowInsets() {
     const nativeActions = document.documentElement.getAttribute('data-workhub-platform') === 'windows';
-    const resourcesOpen = rightPanelStore.getState().open;
+    const resourcesOpen = rightPanelVisible();
     document.body.toggleAttribute('data-workspace-native-actions', nativeActions);
     for (const page of [workspace, ...panePages.values()]) {
       const box = page.frame.getBoundingClientRect();
@@ -828,16 +861,14 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
   function paintConversationListWidth() {
     const listWidth = renderedConversationListWidth();
     const expanded = sidebarExpanded();
-    const mac = document.documentElement.getAttribute('data-workhub-platform') === 'macos';
     const toolbarWidth = expanded ? Math.min(listWidth, innerWidth) : navigationRailWidth();
-    const wrapped = expanded && mac && toolbarWidth < 240;
-    const toolbarHeight = wrapped ? 72 : 36;
+    const toolbarHeight = expanded ? 168 : 36;
     document.body.style.setProperty('--workspace-navigation-width', navigationWidth() + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-width', toolbarWidth + 'px');
     document.body.style.setProperty('--workspace-sidebar-toolbar-height', toolbarHeight + 'px');
     document.body.style.setProperty('--workspace-sidebar-footer-height', expanded ? '40px' : '0px');
     document.body.toggleAttribute('data-workspace-sidebar-collapsed', !expanded);
-    header.toggleAttribute('data-wrapped', wrapped);
+    header.toggleAttribute('data-wrapped', false);
     const width = listWidth + 'px';
     document.body.style.setProperty('--workspace-conversation-list-width', width);
     const navDoc = navigation?.frame.contentDocument;
@@ -1120,7 +1151,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     }
     const frameHasModal = !!event.currentTarget?.querySelector?.('dialog[open]');
     const resources = rightPanelStore.getState();
-    if (event.key === 'Escape' && resources.open && rightPanelOverlay() && !navigation?.modalOpen && !frameHasModal && !document.getElementById('globalSearch')?.open) {
+    if (event.key === 'Escape' && rightPanelVisible() && rightPanelOverlay() && !navigation?.modalOpen && !frameHasModal && !document.getElementById('globalSearch')?.open) {
       event.preventDefault();
       if (resources.displayMode !== 'focus') { collapseRightPanel(); return; }
       rightPanelStore.setDisplayMode(resources.focusReturnMode || 'side');
@@ -1487,7 +1518,28 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     if (snapshot.environment !== 'local' || !projectID || window.WorkHubLayout.conversationDefaults.get('kind') !== 'terminal') return snapshot;
     return {...snapshot, route: '/terminals', title: uiText("新建终端"), terminal: {...snapshot.terminal, projectID}};
   }
-  function dispatchOpen(message, pageID = activePaneId()) {
+  function openParallelConversations(snapshots, dockResource) {
+    const targets = (Array.isArray(snapshots) ? snapshots : [])
+      .map(normalize)
+      .filter(snap => isConversationView(snap) || isTerminal(snap))
+      .slice(0, SIDEBAR_PARALLEL_LIMIT);
+    if (!targets.length) return;
+    allowInitialAutoSelect = false;
+    compactNavigationOpen = false;
+    conversationsVisible = true;
+    if (dockResource) {
+      openResourceTab(dockResource, {preferDocked: true});
+    }
+    openPaneContent(targets[0], 'current');
+    for (let index = 1; index < targets.length; index++) {
+      const key = identity(targets[index]);
+      if (key && findExistingPaneInActiveLayout(key)) continue;
+      if (layoutEngine.countPanes(store.getLayout().root) >= SIDEBAR_PARALLEL_LIMIT) break;
+      openPaneContent(targets[index], 'split');
+    }
+    void refreshActiveTaskCount(targets[0].environment);
+  }
+  function dispatchOpen(message, pageID = activePaneId(), sourceKind = 'main') {
     const snapshot = message.create && isTerminal(message.snapshot)
       ? {...message.snapshot, route: '/sessions', title: uiText("新建对话"), conversation: {scope: pageScope(message.snapshot), selected: null, creating: true, pane: 'detail'}}
       : message.snapshot;
@@ -1497,10 +1549,20 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       return;
     }
     if (isConversationView(target) || isTerminal(target)) {
+      if (message.dockResource) openResourceTab(message.dockResource, {preferDocked: true});
       openPaneContent(target, message.placement, pageID, {create: !!message.create});
-    } else {
-      openPage(target, restoringVisit);
+      return;
     }
+    if (message.target === 'side') {
+      if (openResourceTab(target, {preferDocked: true})) return;
+    }
+    if (message.target === 'main') {
+      if (sourceKind === 'right-panel') { rightPanelStore.setOpen(false); schedulePersist(); }
+      openPage(target, true);
+      return;
+    }
+    const openInSide = !restoringVisit && (sourceKind === 'conversation' || sourceKind === 'right-panel');
+    openPage(target, !openInSide);
   }
 
   function switchCreation(page, kind, snapshot) {
@@ -1576,6 +1638,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
       mountPage(workspace);
       send(workspace, 'workhub:page-restore', {snapshot: clean, active: true});
     }
+    if (clean.route.startsWith('/tasks')) void refreshActiveTaskCount(clean.environment);
     update();
   }
 
@@ -1803,7 +1866,7 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
           const existing = findExistingPaneInActiveLayout(identity(normalize(message.snapshot)));
           if (!existing && layoutEngine.countPanes(store.getLayout().root) >= SIDEBAR_PARALLEL_LIMIT) return;
         }
-        dispatchOpen(message);
+        dispatchOpen(message, activePaneId(), 'navigation');
       }
       return;
     }
@@ -1870,7 +1933,9 @@ var uiText = (message, ...values) => globalThis.YoluI18n ? globalThis.YoluI18n.t
     } else if (message.type === 'workhub:conversation-kind') {
       switchCreation(page, message.kind, message.snapshot);
     } else if (message.type === 'workhub:page-open') {
-      dispatchOpen(message, page === workspace ? activePaneId() : page.id);
+      dispatchOpen(message, page === workspace ? activePaneId() : page.id, page === workspace ? 'main' : 'conversation');
+    } else if (message.type === 'workhub:conversations-open') {
+      openParallelConversations(message.snapshots, message.dockResource);
     } else if (message.type === 'workhub:page-pane-command' && conversationsVisible) {
       switch (message.command) {
         case 'close': closePaneById(page.id); break;

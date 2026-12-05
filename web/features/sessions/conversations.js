@@ -380,6 +380,7 @@ function renderConversationList() {
   syncConversationSearchBar();
   const modeSwitcher = $('#sessionSidebarModes');
   modeSwitcher.hidden = !sidebarMode;
+  $('#sessionSidebarRefresh').hidden = !sidebarMode;
   conversationProjectDisplay.hidden = sidebarMode !== 'grouped';
   for (const button of modeSwitcher.querySelectorAll('[data-conversation-list-mode]')) {
     button.setAttribute('aria-pressed', String(button.dataset.conversationListMode === sidebarMode));
@@ -499,7 +500,7 @@ function renderConversationList() {
   if (count.textContent !== countText) count.textContent = countText;
   const countLabel = initialLoading ? uiText("正在加载对话…") : unavailable ? uiText("数量暂不可用") : [
     text || statusFilter !== 'all' ? uiText("{0} / {1} 个对话", sessions.length, items.length) : uiText("{0} 个对话", sessions.length),
-    view.error ? uiText(" · 部分结果未更新") : '',
+    !sidebarMode && view.error ? uiText(" · 部分结果未更新") : '',
     running ? uiText(" · {0} 个运行中", running) : '',
     waiting ? uiText(" · {0} 个待确认", waiting) : '',
     view.agyListing ? uiText(" · Antigravity 会话正在后台更新") : view.loading ? uiText(" · 更新中") : '',
@@ -507,13 +508,14 @@ function renderConversationList() {
   count.setAttribute('aria-label', countLabel);
   count.title = countLabel;
   const cloudWarning = $('#sessionCloudWarning');
-  const cloudDetail = [...(view.cloudErrors?.values() || [])].join('\n');
+  const cloudDetail = sidebarMode ? '' : [...(view.cloudErrors?.values() || [])].join('\n');
   cloudWarning.hidden = !cloudDetail;
   if (!cloudDetail) cloudWarning.open = false;
   const cloudMessage = cloudWarning.querySelector('pre');
   if (cloudMessage.textContent !== cloudDetail) cloudMessage.textContent = cloudDetail;
-  $('#sessionBrowserError').hidden = !view.error;
-  const errorMarkup = view.error ? uiText("<strong>{0}</strong><p>{1}</p><button type=\"button\" data-conversation-action=\"refresh\" class=\"session-error-retry\">重新加载</button><details><summary>错误详情</summary><pre>{2}</pre></details>", view.sessions.length ? uiText("部分对话未能刷新") : uiText("暂时无法读取对话"), view.sessions.length ? uiText("保留上次结果，你可以继续查看已有对话。") : uiText("检查执行环境连接后重试。"), esc(view.error)) : '';
+  const listError = sidebarMode ? '' : view.error;
+  $('#sessionBrowserError').hidden = !listError;
+  const errorMarkup = listError ? uiText("<strong>{0}</strong><p>{1}</p><button type=\"button\" data-conversation-action=\"refresh\" class=\"session-error-retry\">重新加载</button><details><summary>错误详情</summary><pre>{2}</pre></details>", view.sessions.length ? uiText("部分对话未能刷新") : uiText("暂时无法读取对话"), view.sessions.length ? uiText("保留上次结果，你可以继续查看已有对话。") : uiText("检查执行环境连接后重试。"), esc(listError)) : '';
   if ($('#sessionBrowserError').innerHTML !== errorMarkup) $('#sessionBrowserError').innerHTML = errorMarkup;
   for (const refresh of document.querySelectorAll('[data-conversation-action="refresh"]')) refresh.disabled = view.loading;
   updateConversationNavigation();

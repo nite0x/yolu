@@ -23,21 +23,27 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   const editor=conversation.locator('textarea.aui-composer-input');
   await editor.fill('Keep this unsent resource workspace draft');
   const original=await page.locator('iframe.workspace-page:visible').elementHandle();
-  const projectsButton=page.locator('.window-destinations [data-view="projects"]');
+  const openCompanionFiles = async () => {
+    const details = conversation.locator('.chat-workspace-context');
+    if ((await details.getAttribute('open')) === null) {
+      await details.locator('> summary').click();
+    }
+    await conversation.locator('.session-dir-quick-action').first().click();
+  };
   const pages=page.locator('#workspacePages');
   const canvasWidth=async()=>Math.round((await pages.boundingBox()).width);
   const fullWidth=await canvasWidth();
   const resource=page.locator('#workspaceRightPanel');
   const body=page.locator('body');
-  await projectsButton.click();
+  await openCompanionFiles();
   await expect(body).toHaveAttribute('data-right-panel-overlay','');
   assert.equal(await canvasWidth(),fullWidth);
   await resource.getByRole('tab').press('Escape');
   await expect(resource).toBeHidden();
-  await projectsButton.click();
+  await openCompanionFiles();
   await page.locator('.workspace-drawer-backdrop').click({position:{x:10,y:120}});
   await expect(resource).toBeHidden();
-  await projectsButton.click();
+  await openCompanionFiles();
   await resource.getByRole('button',{name:'固定在右侧',exact:true}).click();
   await expect(body).not.toHaveAttribute('data-right-panel-overlay','');
   assert.equal(await canvasWidth(),fullWidth-Math.round((await resource.boundingBox()).width));
@@ -46,16 +52,10 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await page.setViewportSize({width:1440,height:900});
   await expect(body).not.toHaveAttribute('data-right-panel-overlay','');
   const tabs=page.locator('.right-panel-tab');
-  const activeResource=()=>page.locator('.resource-view:not([hidden]) iframe').contentFrame();
-  await activeResource().getByRole('searchbox',{name:'搜索',exact:true}).fill('Browser fixture');
-  await activeResource().locator(`[data-action="select-project"][data-id="${app.project.id}"]`).click();
-  await expect(tabs).toHaveCount(2);
+  await expect(tabs).toHaveCount(1);
   await expect(editor).toHaveValue('Keep this unsent resource workspace draft');
   assert(await original.evaluate(node=>node.isConnected&&!node.hidden));
-  await activeResource().locator('[data-action="jump-project"]').first().click();
-  await expect(tabs).toHaveCount(3);
-  await activeResource().getByRole('button',{name:'文件与改动',exact:true}).click();
-  await expect(tabs).toHaveCount(4);
+  await resource.getByLabel('查看',{exact:true}).selectOption('all');
   await resource.getByRole('button',{name:'README.md',exact:true}).click();
   await expect(resource.getByRole('heading',{name:'Resource workspace'})).toBeVisible();
   await resource.getByLabel('查看',{exact:true}).selectOption('working');
@@ -64,11 +64,10 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await resource.locator('summary[aria-label="标签页与最近访问"]').click();
   await resource.getByRole('button',{name:'固定标签页',exact:true}).click();
   await resource.locator('summary[aria-label="标签页与最近访问"]').press('Escape');
-  // Return through the retained list and reopen the same project without duplicates.
-  await resource.locator('[data-resource-kind="project-list"] [role="tab"]').click();
-  await expect(activeResource().getByRole('searchbox',{name:'搜索',exact:true})).toHaveValue('Browser fixture');
-  await activeResource().locator(`[data-action="select-project"][data-id="${app.project.id}"]`).click();
-  await expect(tabs).toHaveCount(4);
+  // Open a companion task draft from the conversation menu alongside the pinned file tab.
+  await conversation.locator('[data-chat-menu-trigger]').click();
+  await conversation.getByRole('menuitem',{name:'从对话创建任务',exact:true}).click();
+  await expect(tabs).toHaveCount(2);
   const resize=page.locator('.workspace-right-panel-resize');
   const handle=await resize.boundingBox();
   const initialWidth=(await resource.boundingBox()).width;
@@ -98,20 +97,19 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await expect(resource.getByRole('button',{name:'扩展资源工作区',exact:true})).toHaveAttribute('aria-pressed','false');
   await expect(editor).toHaveValue('Keep this unsent resource workspace draft');
   await nav.locator(`[data-conversation-session="${app.sessions[1].id}"]`).first().click();
-  await expect(tabs).toHaveCount(4);
+  await expect(tabs).toHaveCount(2);
   await nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
   await expect(page.locator('iframe.workspace-page:visible').contentFrame().locator('textarea.aui-composer-input')).toHaveValue('Keep this unsent resource workspace draft');
-  await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.tabs.length).toBe(4);
+  await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.tabs.length).toBe(2);
+  // Switching to primary Projects hides the companion panel without discarding tabs; returning to Conversations restores it.
+  await page.locator('.window-destinations [data-view="projects"]').click();
+  await expect(resource).toBeHidden();
+  await expect(page.locator('#page-workspace').contentFrame().locator(`[data-action="select-project"][data-id="${app.project.id}"]`)).toBeVisible();
+  await page.locator('.window-destinations [data-view="sessions"]').click();
+  await expect(resource).toBeVisible();
+  await expect(tabs).toHaveCount(2);
   await page.reload();
-  await expect(tabs).toHaveCount(4);
-  await resource.locator('[data-resource-kind="project-list"] [role="tab"]').click();
-  await expect(activeResource().getByRole('searchbox',{name:'搜索',exact:true})).toHaveValue('Browser fixture');
-  await page.locator('.window-destinations [data-view="issues"]').click();
-  await expect(activeResource().getByRole('button',{name:'配置 Issue 来源',exact:true})).toBeVisible();
-  await resource.locator('summary[aria-label="标签页与最近访问"]').click();
-  await resource.getByRole('button',{name:'关闭其他标签页',exact:true}).click();
-  await resource.locator('summary[aria-label="标签页与最近访问"]').press('Escape');
-  await expect(tabs,'the pinned diff and active Issue entry remain').toHaveCount(2);
+  await expect(tabs).toHaveCount(2);
   for(const viewport of [{width:1440,height:900},{width:760,height:900}]) {
     await page.setViewportSize(viewport);
     await resource.getByRole('tab',{name:/README.md/}).click();
@@ -128,7 +126,8 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} resources retai
   await expect.poll(async()=> (await app.request('/api/settings/pane-layout')).rightPanel?.docked ?? false).toBe(false);
   await page.setViewportSize({width:1440,height:900});
   await page.reload();
-  await projectsButton.click();
+  await page.locator('.window-destinations [data-view="sessions"]').click();
+  await openCompanionFiles();
   await expect(body).toHaveAttribute('data-right-panel-overlay','');
   await expect(resource.getByRole('button',{name:'固定在右侧',exact:true})).toBeVisible();
   const projects=await app.request('/api/state');

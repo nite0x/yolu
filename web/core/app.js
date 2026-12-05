@@ -199,16 +199,45 @@ function render() {
 
 function publishTaskResourceTitle(title) {document.title = title + ' · Yolu';}
 function syncTaskPages() {
+  const surface = document.documentElement.hasAttribute('data-workspace-resource') ? 'side' : 'main';
+  const conversationSnapshot = id => ({route:'/sessions',environment:activeEnvironment,title:uiText("对话"),conversation:{scope:{kind:'all'},selected:conversationEnvironmentKey(activeEnvironment,id),pane:'detail'}});
   const context = {
     request: api, environment: activeEnvironment, route: location.hash.slice(1),
-    projects: state.projects, navigate, publishTitle:publishTaskResourceTitle,
-    openConversation: id => {
-      const snapshot = {route:'/sessions',environment:activeEnvironment,title:uiText("对话"),conversation:{scope:{kind:'all'},selected:conversationEnvironmentKey(activeEnvironment,id),pane:'detail'}};
+    surface, projects: state.projects, navigate, publishTitle:publishTaskResourceTitle,
+    openConversation: (id, options = {}) => {
+      const snapshot = conversationSnapshot(id);
+      const dockResource = options?.dockTask ? {route:'/tasks/' + options.dockTask.id, environment:activeEnvironment, title:options.dockTask.title || uiText("任务")} : undefined;
       if (window.WorkHubPage) {
-        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot});
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot, ...(options?.placement ? {placement:options.placement} : {}), ...(dockResource ? {dockResource} : {})});
       } else {
         navigate('/sessions');
         if (typeof selectConversation === 'function') selectConversation(conversationEnvironmentKey(activeEnvironment,id));
+      }
+    },
+    openTaskWorkspace: (task, conversationIds) => {
+      const uniqueIds = [...new Set((conversationIds || []).filter(Boolean))];
+      if (!uniqueIds.length) return;
+      const snapshots = uniqueIds.map(conversationSnapshot);
+      const dockResource = {route:'/tasks/' + task.id, environment:activeEnvironment, title:task.title || uiText("任务")};
+      if (window.WorkHubPage) {
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:conversations-open', {snapshots, dockResource});
+      } else {
+        navigate('/sessions');
+        if (typeof selectConversation === 'function') selectConversation(conversationEnvironmentKey(activeEnvironment, uniqueIds[0]));
+      }
+    },
+    dockInSidePanel: (route, title) => {
+      if (window.WorkHubPage) {
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot:{route, environment:activeEnvironment, ...(title ? {title} : {})}, target:'side'});
+      } else {
+        navigate(route);
+      }
+    },
+    openInMainPage: (route, title) => {
+      if (window.WorkHubPage) {
+        window.WorkHubBrowser.postPageMessage(window.parent, location.origin, 'workhub:page-open', {snapshot:{route, environment:activeEnvironment, ...(title ? {title} : {})}, target:'main'});
+      } else {
+        navigate(route);
       }
     },
   };

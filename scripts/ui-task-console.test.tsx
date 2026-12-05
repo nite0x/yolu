@@ -12,7 +12,7 @@ const output = build({
       import {PlanView} from './frontend/features/tasks/ui/plan';
       import {ResultsView} from './frontend/features/tasks/ui/results';
       window.root = createRoot(document.getElementById('pane'));
-      window.mount = view => {const context = {request: window.request, environment: 'local', route:window.route || (view === 'list' ? '/tasks' : '/tasks/t'), active:true, projects:window.projects || [], navigate() {}, openConversation() {}};
+      window.mount = view => {const context = {request: window.request, environment: 'local', surface: window.surface || 'main', route:window.route || (view === 'list' ? '/tasks' : '/tasks/t'), active:true, projects:window.projects || [], navigate() {}, openConversation(...args) {window.openedConversations?.push(args)}, openTaskWorkspace(...args) {window.openedWorkspaces?.push(args)}, dockInSidePanel(...args) {window.dockedPanels?.push(args)}, openInMainPage(...args) {window.openedMainPages?.push(args)}};
       const props = {context, data:window.data, busy:false, mutate:window.mutate, refresh() {}};
       flushSync(() => window.root.render(view === 'list' ? <TasksPage context={context} /> : view === 'plan' ? <PlanView {...props} /> : view === 'results' ? <ResultsView {...props} /> : <TaskDetail id="t" context={context} />));};`,
     resolveDir: process.cwd(),
@@ -419,6 +419,102 @@ test("retained task collection honors new create scopes and keeps each form draf
     assert.equal(secondBody.conversation_id, "conversation-b")
     assert.deepEqual(secondBody.project_ids, ["project-b"])
     assert.notEqual(secondBody.request_id, firstRequestID)
+  } finally {
+    close()
+  }
+})
+
+test("task console surfaces active conversations first and supports parallel workspace launch and dual-mode switching", async () => {
+  const data = {
+    ...taskContext("running"),
+    conversations: [
+      {conversation_id: "conv-old", name: "Earlier investigation", provider: "codex"},
+      {conversation_id: "conv-run-1", name: "Backend refactor", provider: "codex"},
+      {conversation_id: "conv-run-2", name: "Frontend integration", provider: "agy"},
+    ],
+    runs: [
+      {
+        id: "r1",
+        task_id: "t",
+        request_id: "req1",
+        conversation_id: "conv-old",
+        provider: "codex",
+        status: "succeeded",
+        purpose: "plan",
+        started_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "r2",
+        task_id: "t",
+        request_id: "req2",
+        conversation_id: "conv-run-1",
+        provider: "codex",
+        status: "running",
+        purpose: "execute",
+        started_at: "2026-12-01T01:00:00Z",
+      },
+      {
+        id: "r3",
+        task_id: "t",
+        request_id: "req3",
+        conversation_id: "conv-run-2",
+        provider: "agy",
+        status: "starting",
+        purpose: "execute",
+        started_at: "2026-12-01T02:00:00Z",
+      },
+    ],
+  }
+  const {w, close} = await fixture("detail", data)
+  try {
+    w.openedConversations = []
+    w.openedWorkspaces = []
+    w.dockedPanels = []
+    w.openedMainPages = []
+    w.surface = "main"
+    w.mount("detail")
+    await settle()
+
+    const titles = [...w.document.querySelectorAll(".task-conversation-title span")].map(
+      (node) => node.textContent,
+    )
+    assert.deepEqual(titles, ["Frontend integration", "Backend refactor", "Earlier investigation"])
+
+    const parallelBtn = [...w.document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("并行查看 (2)"),
+    )
+    assert(parallelBtn, "parallel launch button targets the active conversations")
+    parallelBtn.click()
+    assert.deepEqual(JSON.parse(JSON.stringify(w.openedWorkspaces)), [
+      [{id: "t", title: "Fixture task"}, ["conv-run-2", "conv-run-1"]],
+    ])
+
+    const openBtn = [...w.document.querySelectorAll(".task-conversation-card button")].find(
+      (button) => button.textContent === "打开",
+    )
+    assert(openBtn)
+    openBtn.click()
+    assert.deepEqual(JSON.parse(JSON.stringify(w.openedConversations[0])), [
+      "conv-run-2",
+      {dockTask: {id: "t", title: "Fixture task"}},
+    ])
+
+    const dockBtn = [...w.document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("右侧伴随查看"),
+    )
+    assert(dockBtn)
+    dockBtn.click()
+    assert.deepEqual(JSON.parse(JSON.stringify(w.dockedPanels)), [["/tasks/t", "Fixture task"]])
+
+    w.surface = "side"
+    w.mount("detail")
+    await settle()
+    const fullBtn = [...w.document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("全屏打开"),
+    )
+    assert(fullBtn)
+    fullBtn.click()
+    assert.deepEqual(JSON.parse(JSON.stringify(w.openedMainPages)), [["/tasks/t", "Fixture task"]])
   } finally {
     close()
   }

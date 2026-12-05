@@ -39,7 +39,13 @@ for (const entry of ['browser', 'desktop-chrome']) test(`${entry} reports layout
     await expect(status).toBeHidden();
     await page.evaluate(() => {window.fixtureQuotaExceeded = true;});
     offline = true;
-    await page.locator(`.window-destinations [data-view="${width === 1440 ? 'projects' : 'issues'}"]`).click();
+    const readerFrame = page.locator('iframe.workspace-page:visible').contentFrame();
+    if (width === 1440) {
+      await readerFrame.locator('.chat-workspace-context > summary').click();
+      await readerFrame.locator('.session-dir-quick-action').first().click();
+    } else {
+      await page.getByRole('button', {name:'收起右侧面板',exact:true}).click();
+    }
     await expect(status).toContainText('布局尚未保存，正在重试');
     await expect(status).not.toContainText('保存在本机');
     // Exhaust automatic attempts to expose the actual user retry control.

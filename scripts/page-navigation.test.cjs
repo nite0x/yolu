@@ -83,20 +83,25 @@ const open = (h,snapshot,placement) => {
   for (const frame of h.frames()) if (!h.messages.has(frame)) h.ready(frame);
 };
 const visible = h => h.frames().filter(frame => !frame.hidden);
-// Full-page navigation remains an explicit action in the resource tab menu.
+// Primary navigation opens full-page views in the main workspace directly.
 const openMain = (h, snapshot) => {
   open(h, snapshot);
-  if (!/^\/(projects|issues)(?:[/?]|$)/.test(snapshot.route)) return;
-  const button = [...h.w.document.querySelectorAll('.resource-tab-menu-body button')].find(button => button.textContent === '在主页面打开');
-  assert(button, 'resource menu exposes the full-page entry');
-  button.click();
   if (h.workspace && !h.messages.has(h.workspace)) h.ready(h.workspace);
+};
+// Companion panel tabs open from conversations or with explicit target: 'side'.
+const openSide = (h, snapshot) => {
+  const source = visible(h).find(frame => frame !== h.workspace) || h.workspace || h.nav();
+  if (!h.messages.has(source)) h.ready(source);
+  h.send(source, 'workhub:page-open', {snapshot, target: 'side'});
+  if (h.nav() && !h.messages.has(h.nav())) h.ready(h.nav());
+  for (const frame of h.frames()) if (!h.messages.has(frame)) h.ready(frame);
 };
 
 test('unrelated layout refreshes retain resource renders while overlay and tab changes still update them', t => {
   const h = harness(t);
   open(h, conversation('one'));
-  open(h, {route:'/projects',environment:'local',title:'Projects'});
+  const reader = visible(h)[0];
+  h.send(reader, 'workhub:page-open', {snapshot: {route:'/projects',environment:'local',title:'Projects'}});
   const frame = h.w.document.querySelector('.resource-page-frame');
   assert(frame);
   assert.equal(h.rightPanels.at(-1).overlay, true);
@@ -335,8 +340,7 @@ test('parallel Agents remain mounted while sidebar navigation opens independent 
   assert.equal(readers.length,3);
   assert.equal(h.nav().hidden,false);
   h.send(h.nav(),'workhub:page-open',{snapshot:{route:'/projects/app',environment:'local'}});
-  assert.deepEqual(visible(h),readers);
-  assert.equal(h.w.document.querySelectorAll('.resource-page-frame').length,1);
+  assert.deepEqual(visible(h),[h.workspace]);
   assert.equal(h.nav().parentElement.hidden,false);
   open(h,{route:'/sessions',environment:'local'});
   assert.deepEqual(visible(h),readers);
@@ -498,16 +502,17 @@ test('macOS reserves its native buttons when the sidebar narrows or collapses', 
   const list = h.splitters.find(options => options.handle.className === 'workspace-shared-list-resize');
   list.resize(240);
   list.commit();
-  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '36px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '168px');
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '40px');
   h.chrome.at(-1).props.toggleSidebar();
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-navigation-width'), '84px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '36px');
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '0px');
   h.chrome.at(-1).props.toggleSidebar();
   Object.defineProperty(h.w, 'innerWidth', {value: 220, configurable: true});
   h.w.dispatchEvent(new h.w.Event('resize'));
   h.chrome.at(-1).props.toggleSidebar();
-  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '72px');
+  assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-toolbar-height'), '168px');
   assert.equal(h.w.document.body.style.getPropertyValue('--workspace-sidebar-footer-height'), '40px');
 });
 
@@ -540,12 +545,10 @@ for (const desktop of [false,true]) test(`header destinations, search and refres
   assert.equal(await h.chrome.at(-1).props.refresh(),'pending');
   h.nav().contentWindow.WorkHubPage.refresh = async () => 'failed';
   assert.equal(await h.chrome.at(-1).props.refresh(),'failed');
-  for (const view of ['issues','settings','projects']) {
+  for (const view of ['issues','tasks','settings','projects']) {
     h.chrome.at(-1).props.navigate(view);
-    if (view === 'settings') {
-      assert.equal(h.w.location.hash,'#/settings');
-      assert.equal(h.chrome.at(-1).props.activeView,view);
-    } else assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden,false);
+    assert.equal(h.w.location.hash,'#/' + view);
+    assert.equal(h.chrome.at(-1).props.activeView,view);
     assert.equal(h.w.location.search,'?environment=remote');
   }
   const drafts = [];
@@ -1247,7 +1250,7 @@ for (const desktop of [false,true]) test(`resource pages preserve conversations,
   const h=harness(t,'#/sessions',{desktop,width:1800});
   open(h,conversation('resource-reader'));
   const reader=visible(h)[0], document=reader.contentDocument;
-  open(h,{route:'/projects',environment:'local',title:'Projects'});
+  openSide(h,{route:'/projects',environment:'local',title:'Projects'});
   const list=h.w.document.querySelector('.resource-page-frame');
   h.ready(list);
   h.send(list,'workhub:page-state',{snapshot:{route:'/projects',environment:'local',title:'Projects',resourceView:{search:'fixture',filter:'dirty',scrollTop:123}}});
@@ -1261,7 +1264,7 @@ for (const desktop of [false,true]) test(`resource pages preserve conversations,
   assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2);
   const action=text=>[...h.w.document.querySelectorAll('.resource-tab-menu-body button')].find(button=>button.textContent===text);
   action('固定标签页').click();
-  open(h,{route:'/issues',environment:'local',title:'Issues'});
+  openSide(h,{route:'/issues',environment:'local',title:'Issues'});
   action('关闭其他标签页').click();
   assert.equal(h.w.document.querySelectorAll('.right-panel-tab').length,2,'pinned project survives closing other tabs');
   const display=label=>h.w.document.querySelector(`button[aria-label="${label}"]`);
@@ -1284,6 +1287,29 @@ for (const desktop of [false,true]) test(`resource pages preserve conversations,
   assert.equal(saved.rightPanel.tabs[0].pinned,true);
   const restored=harness(t,'#/sessions',{desktop,savedLayout:JSON.stringify(saved)});
   assert.equal(restored.w.document.querySelectorAll('.resource-page-frame').length,2);
+});
+
+test('task workspace opens parallel conversations beside the docked task and hides companion panel on management views', t => {
+  const h = harness(t, '#/tasks/task-1', {desktop:true, width:1800});
+  assert.equal(visible(h)[0], h.workspace);
+  h.send(h.workspace, 'workhub:conversations-open', {
+    snapshots: [conversation('task-chat-1'), conversation('task-chat-2')],
+    dockResource: {route:'/tasks/task-1', environment:'local', title:'Order refactor'},
+  });
+  if (h.nav() && !h.messages.has(h.nav())) h.ready(h.nav());
+  for (const frame of h.frames()) if (!h.messages.has(frame)) h.ready(frame);
+  assert.equal(visible(h).length, 2, 'task conversations open side by side in split panes');
+  assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden, false, 'owning task docks beside conversations');
+  assert.equal(h.w.document.querySelector('[data-resource-kind="task"] .right-panel-tab-title')?.textContent, 'Order refactor');
+  assert.equal(h.rightPanels.at(-1).state.docked, true);
+  // Switching to a primary management page hides the companion panel without losing its tabs.
+  h.chrome.at(-1).props.navigate('issues');
+  assert.equal(visible(h)[0], h.workspace);
+  assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden, true);
+  // Returning to Conversations restores both the split conversations and docked task console.
+  h.chrome.at(-1).props.navigate('sessions');
+  assert.equal(visible(h).length, 2);
+  assert.equal(h.w.document.getElementById('workspaceRightPanel').hidden, false);
 });
 
 test('resizing a nested split only prepares the readers whose width changes', t => {

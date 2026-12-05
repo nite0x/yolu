@@ -25,7 +25,7 @@ for (const platform of ['browser', 'macos']) test(`${platform} settings links sc
   await editor.fill('Retain my conversation while configuring issue sources');
   const retained = await reader.elementHandle();
   await page.locator('.window-destinations [data-view="issues"]').click();
-  const issues = page.locator('.resource-view:not([hidden]) iframe').contentFrame();
+  const issues = page.locator('#page-workspace').contentFrame();
   await expect(issues.locator('#issueListSearch')).toBeVisible();
   assert(await issues.locator('#issueListSearch').evaluate(input => {
     const bounds = input.getBoundingClientRect();
@@ -57,7 +57,6 @@ for (const platform of ['browser', 'macos']) test(`${platform} settings links sc
   await checkSection('settings-issue-sources');
   for (const viewport of [{width:2293,height:1262},{width:1440,height:900},{width:760,height:900}]) {
     await page.setViewportSize(viewport);
-    if (viewport.width === 760) await page.getByRole('button',{name:'收起右侧面板',exact:true}).click();
     for (const id of ['settings-general','settings-conversation','settings-issue-sources','settings-diagnostics','settings-general']) {
       await settings.locator(`[data-settings-section="${id}"]`).click();
       await checkSection(id);

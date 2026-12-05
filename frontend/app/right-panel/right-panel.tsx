@@ -40,6 +40,7 @@ export interface RightPanelProps {
   onShortcut: ResourcePageProps["onShortcut"]
   onGlobalSearch: ResourcePageProps["onGlobalSearch"]
   onPageOpen: ResourcePageProps["onPageOpen"]
+  onConversationsOpen?: ResourcePageProps["onConversationsOpen"]
   onPageState: ResourcePageProps["onPageState"]
   onFullPage: (tab: RightPanelTab) => void
 }
@@ -109,7 +110,7 @@ export function RightPanel({
   onCloseAllTabs,
   onSelectFile,
   onCollapse, onSetDocked,
-  onCloseOtherTabs, onTogglePinned, onDisplayMode, onPageOpen, onPageState, onFullPage, onShortcut, onGlobalSearch,
+  onCloseOtherTabs, onTogglePinned, onDisplayMode, onPageOpen, onConversationsOpen, onPageState, onFullPage, onShortcut, onGlobalSearch,
 }: RightPanelProps) {
 
   const dockingAction = state.docked ? uiText("切换为抽屉") : uiText("固定在右侧")
@@ -274,7 +275,7 @@ export function RightPanel({
         <RenderBoundary>
           {resourceRegistry[tab.kind].view === "files"
             ? <RightTabContent tab={tab} onSelectFile={onSelectFile} />
-            : <ResourcePage tab={tab} active={state.open && tab.id === activeTab?.id} onPageOpen={onPageOpen} onPageState={onPageState} onShortcut={onShortcut} onGlobalSearch={onGlobalSearch} />}
+            : <ResourcePage tab={tab} active={state.open && tab.id === activeTab?.id} onPageOpen={onPageOpen} onConversationsOpen={onConversationsOpen} onPageState={onPageState} onShortcut={onShortcut} onGlobalSearch={onGlobalSearch} />}
         </RenderBoundary>
       </section>)}
       {!activeTab && (

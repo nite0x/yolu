@@ -2,7 +2,7 @@ import {uiText} from "@/shared/i18n"
 import type {Root} from "react-dom/client"
 import {createRecoverableRoot as createRoot} from "@/shared/ui/feedback/root"
 import {flushSync} from "react-dom"
-import {ListTodo, FolderGit2, PanelLeftClose, PanelLeftOpen, Settings, SquarePen, Ticket} from "lucide-react"
+import {FolderGit2, ListTodo, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, Ticket} from "lucide-react"
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from "@/shared/ui/primitives/tooltip"
 import {setupSplitResize} from "@/shared/lib/split-resize"
 import {LayoutRoot, type LayoutRootProps} from "@/app/pane-layout/components/layout-root"
@@ -26,11 +26,12 @@ export { createGlobalSearch } from "./search-loader"
 
 const roots = new WeakMap<HTMLElement, Root>()
 const destinations = [
+  { view: "sessions", label: "对话", Icon: MessagesSquare },
   { view: "projects", label: "项目", Icon: FolderGit2 },
   { view: "issues", label: "Issues", Icon: Ticket },
   { view: "tasks", label: "任务", Icon: ListTodo },
 ] as const
-type Destination = typeof destinations[number]["view"] | "sessions" | "settings"
+type Destination = typeof destinations[number]["view"] | "settings"
 type RefreshResult = "updated" | "pending" | "failed" | "cancelled"
 interface WindowChromeProps {
   ready: boolean
@@ -51,16 +52,28 @@ interface WindowChromeProps {
   rightPanelOpen?: boolean
   rightPanelTabCount?: number
   toggleRightPanel?: () => void
+  activeTaskCount?: number
 }
 function WindowChrome(props: WindowChromeProps) {
   const sidebarLabel = props.sidebarExpanded ? uiText("收起侧栏") : uiText("展开侧栏")
   const settingsActive = props.activeView === "settings"
   const settingsLabel = uiText("设置")
+  const searchLabel = uiText("搜索")
+  const companionLabel = props.rightPanelOpen ? uiText("收起伴随面板") : uiText("展开伴随面板")
   const settingsButton = <button type="button" className="window-utility-button window-sidebar-settings"
     data-view="settings" aria-label={settingsLabel} aria-current={settingsActive ? "page" : undefined}
     disabled={!props.ready} onClick={() => props.navigate(settingsActive ? "sessions" : "settings")}>
     <Settings aria-hidden="true" /><span className="window-sidebar-footer-label">{settingsLabel}</span>
   </button>
+  const companionButton = (props.rightPanelTabCount ?? 0) > 0 && props.toggleRightPanel && props.activeView === "sessions" ? <Tooltip>
+    <TooltipTrigger asChild><button type="button" className="window-utility-button window-sidebar-companion"
+      aria-label={companionLabel} aria-pressed={!!props.rightPanelOpen}
+      onClick={props.toggleRightPanel}>
+      <PanelRight aria-hidden="true" />
+      <span className="window-nav-badge" aria-hidden="true">{props.rightPanelTabCount}</span>
+    </button></TooltipTrigger>
+    <TooltipContent side={props.sidebarExpanded ? "top" : "right"} className="window-header-tooltip">{companionLabel}</TooltipContent>
+  </Tooltip> : null
   return <TooltipProvider delayDuration={450}><div className="window-header-row">
     <div className="window-header-leading">
       {props.toggleSidebar && <Tooltip>
@@ -71,30 +84,47 @@ function WindowChrome(props: WindowChromeProps) {
         </button></TooltipTrigger>
         <TooltipContent side="right" className="window-header-tooltip">{sidebarLabel}</TooltipContent>
       </Tooltip>}
-      {props.toggleSidebar && <span className="window-header-divider" aria-hidden="true" />}
-      <nav className="window-destinations" aria-label={uiText("主导航")}>
-        {destinations.map(({view, label, Icon}) => <Tooltip key={view}>
-          <TooltipTrigger asChild><button type="button" className="window-utility-button"
-            data-view={view} aria-label={uiText(label)} aria-current={props.activeView === view ? "page" : undefined}
-            disabled={!props.ready} onClick={() => props.navigate(view)}><Icon aria-hidden="true" /></button></TooltipTrigger>
-          <TooltipContent side={props.sidebarExpanded ? "bottom" : "right"} className="window-header-tooltip">{uiText(label)}</TooltipContent>
-        </Tooltip>)}
-      </nav>
-      {props.createConversation && <div className="window-conversation-actions" role="group" aria-label={uiText("对话创建")}>
-        <Tooltip>
+      <div className="window-conversation-actions" role="group" aria-label={uiText("快捷操作")}>
+        {props.search && <Tooltip>
+          <TooltipTrigger asChild><button type="button" className="window-utility-button" aria-label={searchLabel}
+            disabled={!props.ready} onClick={event => props.search?.(event.currentTarget)}>
+            <Search aria-hidden="true" />
+          </button></TooltipTrigger>
+          <TooltipContent side={props.sidebarExpanded ? "bottom" : "right"} className="window-header-tooltip">{searchLabel}</TooltipContent>
+        </Tooltip>}
+        {props.createConversation && <Tooltip>
           <TooltipTrigger asChild><button type="button" className="window-utility-button" aria-label={uiText("新建对话")}
             disabled={!props.canCreateConversation} onClick={() => props.createConversation?.("current")}>
             <SquarePen aria-hidden="true" />
           </button></TooltipTrigger>
           <TooltipContent side={props.sidebarExpanded ? "bottom" : "right"} className="window-header-tooltip">{uiText("新建对话")}</TooltipContent>
-        </Tooltip>
-      </div>}
+        </Tooltip>}
+      </div>
     </div>
+    <nav className="window-destinations" aria-label={uiText("主导航")}>
+      {destinations.map(({view, label, Icon}) => {
+        const text = uiText(label)
+        const count = view === "tasks" ? Math.max(0, props.activeTaskCount ?? 0) : 0
+        const accessibleLabel = count > 0 ? `${text} · ${uiText("{0} 个进行中", count)}` : text
+        const renderButton = () => <button type="button" className="window-utility-button window-nav-item"
+          data-view={view} aria-label={accessibleLabel} aria-current={props.activeView === view ? "page" : undefined}
+          disabled={!props.ready} onClick={() => props.navigate(view)}>
+          <Icon aria-hidden="true" />
+          <span className="window-nav-label">{text}</span>
+          {count > 0 && <span className="window-nav-badge" aria-hidden="true">{count}</span>}
+        </button>
+        return props.sidebarExpanded ? <span key={view} className="window-nav-slot">{renderButton()}</span> : <Tooltip key={view}>
+          <TooltipTrigger asChild>{renderButton()}</TooltipTrigger>
+          <TooltipContent side="right" className="window-header-tooltip">{count > 0 ? `${text} · ${count}` : text}</TooltipContent>
+        </Tooltip>
+      })}
+    </nav>
     <div className="window-sidebar-footer">
       {props.sidebarExpanded ? settingsButton : <Tooltip>
         <TooltipTrigger asChild>{settingsButton}</TooltipTrigger>
         <TooltipContent side="right" className="window-header-tooltip">{settingsLabel}</TooltipContent>
       </Tooltip>}
+      {companionButton}
     </div>
   </div></TooltipProvider>
 }

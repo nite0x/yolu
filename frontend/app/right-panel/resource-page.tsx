@@ -9,6 +9,7 @@ export interface ResourcePageProps {
   tab: RightPanelTab
   active: boolean
   onPageOpen: (message: Extract<PageMessage, {type: "workhub:page-open"}>) => void
+  onConversationsOpen?: (message: Extract<PageMessage, {type: "workhub:conversations-open"}>) => void
   onShortcut: (event: KeyboardEvent) => void
   onGlobalSearch: () => void
   onPageState: (tabId: string, snapshot: PageSnapshot) => void
@@ -52,6 +53,7 @@ export function ResourcePage(props: ResourcePageProps) {
         clearTimeout(timeout)
         setStatus("ready")
       } else if (message.type === "workhub:page-open") current.onPageOpen(message)
+      else if (message.type === "workhub:conversations-open") current.onConversationsOpen?.(message)
       else if (message.type === "workhub:global-search" && current.active) current.onGlobalSearch()
       else if (message.type === "workhub:page-state") current.onPageState(current.tab.id, message.snapshot)
     }

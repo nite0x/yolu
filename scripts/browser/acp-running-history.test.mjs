@@ -47,3 +47,37 @@ for (const entry of ['browser','desktop-chrome']) test(`${entry} keeps ACP histo
   await pane.getByRole('button',{name:'停止',exact:true}).click();
   await expect(pane.getByText('正在处理，暂未输出正文…')).toHaveCount(0);
 });
+
+for (const entry of ['browser','desktop-chrome']) test(`${entry} clears a missed completion when reopening a pane after the run expires`, {timeout:60000}, async t => {
+  const app = await startBrowserApp(path.resolve(process.env.YOLU_TEST_BINARY));
+  t.after(() => app.close());
+  const {session} = await app.request('/api/sessions/new','POST',{provider:'cursor',project_id:app.project.id,cwd:app.repository,text:'Keep this completed turn',request_id:'expired-acp',allow_shared:true});
+  const base = '/api/sessions/'+session.id;
+  await expect.poll(async () => (await app.request(base+'/chat')).status).toBe('completed');
+  const completed = await app.request(base+'/chat');
+  const browser = await chromium.launch({headless:true,executablePath:process.env.YOLU_BROWSER_EXECUTABLE});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1240,height:860},locale:'zh-CN'});
+  if (entry==='desktop-chrome') await page.addInitScript({content:(await readFile(new URL('../../src-tauri/src/window-chrome.js',import.meta.url),'utf8'))+'("macos");'});
+  // Present the last busy snapshot, then simulate missing the terminal event
+  // while away. Saved history remains available after the run cache expires.
+  let expired = false;
+  await page.route('**'+base+'/chat', route => route.fulfill({json:expired
+    ? {status:'idle',busy:false,entries:[],approvals:[],revision:0}
+    : {...completed,status:'running',busy:true}}));
+  await page.route('**'+base+'/chat/events?*', route => route.fulfill({contentType:'text/event-stream',body:': keepalive\n\n'}));
+  const row = id => page.frameLocator('iframe.workspace-navigation-frame').locator(`[data-conversation-session="${id}"]`).first();
+  const pane = page.frameLocator('iframe.workspace-page:visible');
+  const stop = pane.getByRole('button',{name:'停止',exact:true});
+  await page.goto(app.url);
+  await row(session.id).click();
+  await expect(stop).toBeVisible();
+  await row(app.sessions[0].id).click();
+  expired = true;
+  await row(session.id).click();
+  await expect(pane.getByText('Keep this completed turn',{exact:true}).last()).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(pane.locator('.chat-run-status')).toHaveCount(0);
+  await pane.getByRole('textbox').last().fill('Next turn');
+  await expect(pane.getByRole('button',{name:'发送消息',exact:true})).toBeEnabled();
+});

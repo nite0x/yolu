@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light"><title>Issues · Yolu</title>
+<style>
+:root {
+  --light-bg: #fafaf9;
+  --light-bar: #fff;
+  --light-panel: #f0f1ef;
+  --light-hover: #e8ece9;
+  --light-line: #15191b12;
+  --light-edge: #15191b27;
+  --light-text: #232628;
+  --light-sub: #42494e;
+  --light-muted: #626970;
+  --light-accent: #276857;
+  --light-tint: #e1efe9;
+  --light-amber: #86621c;
+  --light-blue: #49658b;
+  --light-purple: #735b94;
+  --light-red: #a54133;
+  color-scheme: dark;
+  --bg: #111214;
+  --bar: #121315;
+  --panel: #191a1d;
+  --hover: #202125;
+  --line: #ffffff12;
+  --edge: #ffffff21;
+  --text: #e7e8ea;
+  --sub: #babcc3;
+  --muted: #92959e;
+  --accent: #a2d4c6;
+  --tint: #203934;
+  --amber: #d9b469;
+  --blue: #9caed0;
+  --purple: #b5a7d6;
+  --red: #e59686;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --cols: 16px 72px minmax(130px, 1fr) 144px 88px 88px 62px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: var(--light-bg);
+  --bar: var(--light-bar);
+  --panel: var(--light-panel);
+  --hover: var(--light-hover);
+  --line: var(--light-line);
+  --edge: var(--light-edge);
+  --text: var(--light-text);
+  --sub: var(--light-sub);
+  --muted: var(--light-muted);
+  --accent: var(--light-accent);
+  --tint: var(--light-tint);
+  --amber: var(--light-amber);
+  --blue: var(--light-blue);
+  --purple: var(--light-purple);
+  --red: var(--light-red);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    14px / 1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+a,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button,
+a,
+select {
+  touch-action: manipulation;
+}
+button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button:hover,
+.check:hover {
+  background: var(--hover);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input,
+textarea,
+select {
+  color: var(--text);
+  accent-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.mono,
+kbd,
+time,
+.over,
+.count {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.flex,
+.top,
+.brand,
+.crumb,
+.tools,
+.group,
+.who,
+.priority,
+.tag,
+.filter,
+.hint,
+.pair,
+.section-title,
+.metric,
+.back,
+.meta,
+.key {
+  display: flex;
+  align-items: center;
+}
+.ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.top {
+  height: 56px;
+  padding: 0 clamp(16px, 3.5vw, 56px);
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+.brand {
+  font-size: 18px;
+  letter-spacing: -0.6px;
+  font-weight: 650;
+  gap: 8px;
+}
+.brand svg {
+  width: 26px;
+  height: 26px;
+}
+.barline {
+  width: 1px;
+  height: 18px;
+  background: var(--edge);
+}
+.crumb {
+  gap: 9px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.slash {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.tools {
+  margin-left: auto;
+  gap: 10px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  width: 210px;
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  color: var(--muted);
+}
+.search:focus-within {
+  border-color: var(--accent);
+}
+.search input {
+  width: 0;
+  flex: 1;
+  outline: none;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.search input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+kbd {
+  font-size: 10px;
+  border: 1px solid var(--edge);
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+.iconbtn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--sub);
+}
+main {
+  max-width: 1480px;
+  margin: auto;
+  padding: clamp(28px, 4vw, 62px) clamp(18px, 5vw, 80px) 26px;
+}
+.over {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.over b {
+  color: var(--accent);
+  font-weight: inherit;
+}
+.intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+h1 {
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+  margin: 10px 0 8px;
+  font-size: clamp(32px, 3.4vw, 46px);
+  font-weight: 600;
+}
+p {
+  margin: 0;
+  color: var(--sub);
+}
+.muted {
+  color: var(--muted);
+}
+.lead {
+  font-size: 13px;
+}
+.summary {
+  min-width: 192px;
+  padding-bottom: 3px;
+}
+.metric {
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+.metric b {
+  font-weight: 550;
+  color: var(--sub);
+}
+.strip {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0;
+}
+.strip i {
+  height: 4px;
+  flex: 1;
+  border-radius: 1px;
+}
+.legend {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  display: inline-block;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 22px;
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 18px;
+}
+.filter {
+  position: relative;
+  gap: 6px;
+  padding: 9px 2px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.filter[aria-pressed="true"] {
+  color: var(--text);
+}
+.filter[aria-pressed="true"]:after {
+  content: "";
+  height: 2px;
+  background: var(--accent);
+  position: absolute;
+  inset: auto 0 -1px;
+}
+.count {
+  font-size: 10px;
+  line-height: 16px;
+  min-width: 18px;
+  text-align: center;
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--muted);
+}
+.filter[aria-pressed="true"] .count {
+  color: var(--accent);
+  background: var(--tint);
+}
+.grid {
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 12px;
+  align-items: center;
+  padding: 0 13px;
+}
+.head {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 25px;
+  margin-bottom: 5px;
+}
+.head .issuecol {
+  grid-column: 1 / 3;
+}
+.group {
+  width: 100%;
+  gap: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 590;
+  text-align: left;
+  height: 33px;
+  padding: 0 12px;
+}
+.group .count {
+  background: var(--bg);
+  font-weight: 400;
+}
+.group .fold {
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.group[aria-expanded="false"] .fold {
+  transform: rotate(-90deg);
+}
+.group .fold .ico {
+  width: 13px;
+}
+.block + .block {
+  margin-top: 14px;
+}
+.row {
+  width: 100%;
+  text-align: left;
+  min-height: 43px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.row:focus-visible {
+  outline-offset: -2px;
+}
+.id,
+.date {
+  font-size: 11px;
+  color: var(--muted);
+}
+.title {
+  font-weight: 500;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.tag {
+  gap: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+  color: var(--sub);
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tag .dot {
+  width: 5px;
+  height: 5px;
+}
+.priority,
+.who,
+.key {
+  gap: 7px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.avatar {
+  width: 21px;
+  height: 21px;
+  display: inline-grid;
+  place-items: center;
+  font: 600 10px var(--mono);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 13%, var(--bg));
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  flex-shrink: 0;
+}
+.date {
+  text-align: right;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.hint {
+  gap: 6px;
+}
+.empty {
+  text-align: center;
+  padding: 54px 12px;
+  background: var(--panel);
+}
+.empty button {
+  color: var(--accent);
+  margin-top: 10px;
+}
+.back {
+  gap: 7px;
+  color: var(--sub);
+  padding: 5px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.trail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 26px;
+}
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(235px, 3fr);
+  border-top: 1px solid var(--line);
+}
+article {
+  padding: 28px clamp(20px, 4vw, 62px) 0 0;
+  min-width: 0;
+}
+.meta {
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+article h1 {
+  font-size: clamp(25px, 2.5vw, 38px);
+  letter-spacing: -0.035em;
+  line-height: 1.4;
+  margin: 12px 0 18px;
+}
+.description {
+  font-size: 14px;
+  line-height: 1.9;
+  max-width: 68ch;
+}
+.description p + p {
+  margin-top: 10px;
+}
+aside {
+  padding: 32px 0 0 clamp(18px, 2.5vw, 38px);
+  border-left: 1px solid var(--line);
+}
+h2 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.section-title {
+  gap: 10px;
+  margin: 29px 0 12px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 3px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  cursor: pointer;
+}
+.check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.check:has(:checked) span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.count-label {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.prop {
+  display: grid;
+  grid-template-columns: minmax(72px, 34%) 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  font-size: 12px;
+}
+.prop dt {
+  color: var(--muted);
+}
+.prop dd {
+  margin: 0;
+  min-width: 0;
+}
+.prop select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 6px 21px 6px 27px;
+  width: 100%;
+  cursor: pointer;
+  font-size: 12px;
+}
+.prop option {
+  background: var(--panel);
+  color: var(--text);
+}
+.edit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.edit > span {
+  position: absolute;
+  left: 6px;
+  pointer-events: none;
+}
+.edit > .ico {
+  position: absolute;
+  right: 5px;
+  width: 11px;
+  pointer-events: none;
+}
+.prop.sep {
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.log {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+  align-items: baseline;
+  color: var(--sub);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.log time {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.log .dot {
+  align-self: flex-start;
+  margin: 7px 4px 0;
+  color: var(--muted);
+}
+.message {
+  white-space: pre-wrap;
+}
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+.composer:focus-within {
+  border-color: var(--muted);
+}
+textarea {
+  width: 100%;
+  border: 0;
+  resize: vertical;
+  background: transparent;
+  outline: none;
+  min-height: 42px;
+  font-size: 13px;
+}
+.send {
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 4px 9px;
+  background: var(--panel);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.send:enabled {
+  color: var(--accent);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[hidden] {
+  display: none !important;
+}
+@media (min-width: 1550px) {
+  .top {
+    padding-inline: max(45px, calc((100vw - 1330px) / 2));
+  }
+}
+@media (max-width: 1050px) {
+  :root {
+    --cols: 15px 61px minmax(90px, 1fr) 110px 76px 66px 51px;
+  }
+  .grid {
+    gap: 9px;
+  }
+  .row .tags .tag:nth-child(2) {
+    display: none;
+  }
+  main {
+    padding-inline: 3vw;
+  }
+}
+@media (max-width: 780px) {
+  :root {
+    --cols: 15px 62px minmax(70px, 1fr) 62px 32px 48px;
+  }
+  .grid {
+    gap: 7px;
+  }
+  .grid > .tags,
+  .head > .tagscol {
+    display: none;
+  }
+  .row .person {
+    display: none;
+  }
+  .intro {
+    margin-bottom: 19px;
+  }
+  .summary {
+    min-width: 154px;
+  }
+  .top {
+    gap: 10px;
+  }
+  .crumb {
+    gap: 6px;
+  }
+  .detail {
+    grid-template-columns: 1fr;
+  }
+  .detail aside {
+    grid-row: 2;
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin-top: 22px;
+    padding: 18px 0;
+  }
+  .prop {
+    grid-template-columns: 110px 1fr;
+    min-height: 36px;
+  }
+  article {
+    padding-right: 0;
+  }
+}
+@media (max-width: 540px) {
+  :root {
+    --cols: 14px 54px minmax(1px, 1fr) 16px 22px;
+  }
+  .top {
+    padding: 0 12px;
+    height: 48px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .brand svg {
+    width: 22px;
+    height: 22px;
+  }
+  .space-name,
+  .barline,
+  .search kbd {
+    display: none;
+  }
+  .tools {
+    gap: 3px;
+  }
+  .search {
+    width: 110px;
+  }
+  .crumb {
+    font-size: 11px;
+  }
+  .intro {
+    align-items: center;
+    gap: 10px;
+  }
+  .summary {
+    min-width: 88px;
+    width: 88px;
+  }
+  .legend {
+    display: none;
+  }
+  .grid {
+    padding: 0 6px;
+    gap: 6px;
+  }
+  .row .date,
+  .head .date,
+  .priority .pname,
+  .keyhint {
+    display: none;
+  }
+  .head .prhead,
+  .head .owhead {
+    font-size: 0;
+  }
+  .group {
+    height: 36px;
+  }
+  .row {
+    min-height: 45px;
+  }
+  .tabs {
+    gap: 15px;
+  }
+  .filter {
+    font-size: 12px;
+  }
+  .lead {
+    font-size: 12px;
+  }
+  .top .crumb > .ico {
+    display: none;
+  }
+  main {
+    padding: 25px 14px 16px;
+  }
+  .row .id {
+    font-size: 10px;
+  }
+  .row .title {
+    font-size: 12px;
+  }
+  .summary .metric {
+    font-size: 10px;
+  }
+  .trail {
+    margin-bottom: 14px;
+  }
+  .log {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .foot {
+    align-items: flex-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  
+  <rect width="1024" height="1024" rx="224" fill="#203F42"/>
+  <path fill="#9DD8CA" transform="translate(-232 48) scale(1.45)" d="M633 90C650 90 663 105 663 122C663 134 659 147 658 156C657 165 663 171 671 166L686 155C706 141 725 149 732 166C746 199 706 235 675 262L603 324C577 347 566 368 566 397V486C566 523 538 552 501 552C463 552 434 522 434 486V415C434 391 421 371 399 354L338 303C310 279 293 249 293 217C293 170 329 134 369 132C396 131 416 145 434 169L465 215C481 238 499 252 520 253C548 254 572 230 587 200C599 176 601 147 602 125C603 105 614 90 633 90Z"/>
+</svg>
+<span>Yolu</span></div><span class="barline"></span><div class="crumb"><span class="space-name">研发空间</span><span class="slash space-name">/</span><span id="projectMark"></span><strong>核心平台</strong></div><div class="tools"><label class="search"><span id="searchMark"></span><input id="query" aria-label="搜索 Issue 编号、标题、标签或负责人" type="search" placeholder="搜索 Issue…"><kbd>/</kbd></label><button id="theme" class="iconbtn"></button></div></header>
+<main><section data-od-id="issue-list" id="list"><div class="intro"><div><div class="over"><b>SYS</b> &nbsp;/&nbsp; ENGINEERING</div><h1>Issues</h1><p class="lead">核心平台团队的问题与改进</p></div><div class="summary" id="summary"></div></div>
+<nav class="tabs" id="filters" aria-label="快捷筛选"></nav><div class="grid head" aria-hidden="true"><span class="issuecol">编号</span><span>标题</span><span class="tagscol">标签</span><span class="prhead">优先级</span><span class="owhead">负责人</span><span class="date">更新于</span></div><div id="groups"></div><footer class="foot"><span id="result" role="status"></span><span class="hint keyhint"><kbd>/</kbd> 搜索&nbsp; <kbd>Tab</kbd> 导航&nbsp; <kbd>↵</kbd> 打开</span></footer></section>
+<section data-od-id="issue-detail" id="reader" hidden><div class="trail"><button id="back" class="back"></button><span class="slash">/</span><span class="mono" id="crumbId"></span></div><div id="content"></div></section><p id="notice" role="status" class="muted"></p></main>
+<script>
+"use strict"
+const $ = (s) => document.querySelector(s)
+const paths = {
+  folder: '<path d="M2.5 5h5l1.6 2H17v8.5H2.5z"/>',
+  search: '<circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/>',
+  sun: '<circle cx="10" cy="10" r="3.4"/><path d="M10 1v2m0 14v2M1 10h2m14 0h2M3.6 3.6 5 5m10 10 1.4 1.4m0-12.8L15 5M5 15l-1.4 1.4"/>',
+  moon: '<path d="M16.8 12.2A7.4 7.4 0 0 1 7.7 3.1a7.4 7.4 0 1 0 9.1 9.1Z"/>',
+  arrow: '<path d="M16 10H4m5-5-5 5 5 5"/>',
+  chev: '<path d="m5 8 5 5 5-5"/>',
+  list: '<path d="M6 5h11M6 10h11M6 15h11M2.5 5h.2m-.2 5h.2m-.2 5h.2"/>',
+  progress:
+    '<circle cx="10" cy="10" r="7"/><path fill="currentColor" stroke="none" d="M10 5a5 5 0 0 1 0 10Z"/>',
+  todo: '<circle cx="10" cy="10" r="6.8"/>',
+  backlog: '<circle cx="10" cy="10" r="6.8" stroke-dasharray="2.3 3.2"/>',
+  done: '<circle cx="10" cy="10" r="7"/><path d="m6.7 10 2.1 2.2 4.5-4.7"/>',
+  urgent: '<rect x="3" y="3" width="14" height="14" rx="3"/><path d="M10 6.4v4.1m0 2.7v.2"/>',
+}
+function icon(n, c = "") {
+  return (
+    '<svg aria-hidden="true" class="ico" viewBox="0 0 20 20" ' +
+    (c ? 'style="color:var(--' + c + ')"' : "") +
+    ">" +
+    paths[n] +
+    "</svg>"
+  )
+}
+const states = {
+    "In Progress": ["progress", "amber", "进行中"],
+    Todo: ["todo", "blue", "待办"],
+    Backlog: ["backlog", "muted", "储备"],
+    Done: ["done", "accent", "完成"],
+  },
+  levels = ["Urgent", "High", "Medium", "Low"]
+const people = [
+  ["林澈", "LC", "accent"],
+  ["许遥", "XY", "purple"],
+  ["陈屿", "CY", "blue"],
+  ["周禾", "ZH", "amber"],
+]
+const labels = {
+  Bug: "red",
+  Runtime: "purple",
+  Git: "amber",
+  UX: "blue",
+  Performance: "accent",
+  Search: "purple",
+  Docs: "muted",
+  API: "blue",
+  Desktop: "accent",
+}
+const raw = [
+  [
+    108,
+    "恢复会话后保留工作树绑定",
+    "In Progress",
+    "Urgent",
+    0,
+    ["Bug", "Runtime"],
+    5,
+    "从最近会话重新进入时，附加工作树偶尔会被替换为项目根目录。恢复后，终端与差异视图可能因此指向不同的检出目录。",
+    "按会话中保存的绑定标识恢复目录。路径不可用时应显示原因，并保留原路径供用户重新关联。",
+    ["覆盖多工作树恢复场景", "从绑定记录恢复终端路径", "验证目录被移动时的提示"],
+  ],
+  [
+    106,
+    "缩短大型仓库的差异预览时间",
+    "In Progress",
+    "High",
+    2,
+    ["Performance", "Git"],
+    4,
+    "大型仓库首次打开差异面板时会一次性解析所有文件，当前文件的内容也要等整批解析结束才出现。",
+    "优先读取当前文件的补丁，展开其余文件时再加载，并在切换分支后失效旧缓存。",
+    ["记录首次渲染耗时", "按文件延迟读取补丁", "验证分支切换后的内容"],
+  ],
+  [
+    104,
+    "统一桌面与浏览器的快捷键提示",
+    "In Progress",
+    "Medium",
+    1,
+    ["UX", "Desktop"],
+    4,
+    "同一条操作在桌面菜单与网页工具栏展示了不同的组合键，接入外置键盘时尤其容易误触。",
+    "从共享命令定义读取提示，并根据操作系统展示修饰键。",
+    ["盘点已有快捷键", "接入共享命令映射", "核对 macOS 与 Windows 文案"],
+  ],
+  [
+    107,
+    "工作树目录重名时提供可用路径",
+    "Todo",
+    "High",
+    3,
+    ["Git"],
+    5,
+    "新建工作树时，如果目标目录名已存在，当前流程只返回 Git 错误，需要手动返回修改路径。",
+    "在确认创建前提示冲突，并提供一个未被占用的候选路径。已有目录和内容必须保留。",
+    ["检查候选路径是否存在", "显示建议目录名", "覆盖并发创建场景"],
+  ],
+  [
+    105,
+    "在搜索结果中标明所属项目",
+    "Todo",
+    "Medium",
+    1,
+    ["Search", "UX"],
+    3,
+    "多个项目有同名会话时，搜索结果难以区分。开发者需要逐条打开才能确认目标。",
+    "在每条结果的次要信息中显示项目名，并为长名称保留完整提示。",
+    ["补齐项目名称映射", "增加同名会话示例", "验证窄屏截断"],
+  ],
+  [
+    103,
+    "显示只读目录的有效访问权限",
+    "Todo",
+    "High",
+    0,
+    ["Runtime"],
+    2,
+    "会话可以关联只读参考目录，但目录列表尚未清楚展示代理对每个目录的有效权限。",
+    "将有效权限放在路径旁，权限信息尚未返回时显示待确认状态。",
+    ["读取会话目录权限", "补齐只读与待确认状态", "验证不同代理的展示"],
+  ],
+  [
+    101,
+    "为项目切换补充键盘导航",
+    "Todo",
+    "Low",
+    2,
+    ["UX"],
+    1,
+    "项目切换菜单中的最近项目只能通过鼠标快速定位，不方便连续进行跨项目代码审查。",
+    "使用方向键移动焦点，回车打开项目，退出后将焦点还给触发按钮。",
+    ["实现方向键导航", "恢复触发按钮焦点", "验证读屏提示"],
+  ],
+  [
+    102,
+    "记录外部 Issue 同步失败原因",
+    "Backlog",
+    "Medium",
+    3,
+    ["API"],
+    2,
+    "外部来源同步失败后，团队只能看到最近一次成功时间，无法判断是连接问题还是权限已过期。",
+    "在来源设置中保存最近失败原因，同时保留已有缓存供会话继续引用。",
+    ["区分连接与权限错误", "展示最近失败时间", "保留已有缓存"],
+  ],
+  [
+    100,
+    "补充独立工作树的清理指南",
+    "Backlog",
+    "Low",
+    1,
+    ["Docs", "Git"],
+    1,
+    "归档会话后，独立工作树仍会保留。现有文档缺少检查未提交内容和安全移除工作树的操作示例。",
+    "增加一个完整示例，说明如何确认路径、检查修改并清理不再使用的工作树。",
+    ["整理归档后的行为", "编写安全清理示例", "复核命令与路径"],
+  ],
+]
+const K = "yolu.issue-study.v1",
+  T = K + ".theme"
+function read(k) {
+  try {
+    return localStorage.getItem(k)
+  } catch {
+    return null
+  }
+}
+function write(k, v) {
+  try {
+    localStorage.setItem(k, v)
+  } catch {
+    $("#notice").textContent = "当前浏览器限制本地存储，更改仅在本次打开期间有效。"
+  }
+}
+let saved = {}
+try {
+  saved = JSON.parse(read(K)) || {}
+} catch {}
+const issues = raw.map(([n, title, status, priority, person, tags, day, desc, goal, tasks]) => {
+  const id = "SYS-" + n,
+    s = saved[id] || {}
+  return {
+    id,
+    title,
+    status: Object.hasOwn(states, s.status) ? s.status : status,
+    priority: levels.includes(s.priority) ? s.priority : priority,
+    person,
+    tags,
+    desc,
+    goal,
+    tasks,
+    created: "2026-11-26T09:00:00",
+    updated: s.updated || "2026-12-0" + day + "T15:20:00",
+    checks: Array.isArray(s.checks) ? s.checks : tasks.map((_, i) => i === 0 && status === "In Progress"),
+    events: Array.isArray(s.events) ? s.events : [],
+    initial: status,
+  }
+})
+function save() {
+  write(
+    K,
+    JSON.stringify(
+      Object.fromEntries(
+        issues.map(({id, status, priority, updated, checks, events}) => [
+          id,
+          {status, priority, updated, checks, events},
+        ]),
+      ),
+    ),
+  )
+}
+const esc = (v) =>
+  String(v).replace(
+    /[&<>"']/g,
+    (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c],
+  )
+const stamp = (v, full = false) =>
+  new Intl.DateTimeFormat("sv-SE", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    ...(full ? {hour: "2-digit", minute: "2-digit"} : {}),
+  })
+    .format(new Date(v))
+    .slice(full ? 0 : 5)
+function state(s) {
+  return icon(states[s][0], states[s][1])
+}
+function prio(p) {
+  if (p === "Urgent") return icon("urgent", "red")
+  let k = 4 - levels.indexOf(p)
+  return (
+    '<svg aria-hidden="true" class="ico" viewBox="0 0 18 18" style="color:var(--' +
+    (p === "High" ? "amber" : "muted") +
+    ')">' +
+    [0, 1, 2]
+      .map(
+        (i) =>
+          '<rect x="' +
+          (2 + i * 5) +
+          '" y="' +
+          (11 - i * 3) +
+          '" width="3" height="' +
+          (4 + i * 3) +
+          '" rx=".5" fill="currentColor" stroke="none" opacity="' +
+          (i < k ? 1 : 0.22) +
+          '"/>',
+      )
+      .join("") +
+    "</svg>"
+  )
+}
+function who(i) {
+  let [name, ini, c] = people[i]
+  return (
+    '<span class="who" title="' +
+    name +
+    '"><span class="avatar" style="color:var(--' +
+    c +
+    ')" aria-hidden="true">' +
+    ini +
+    '</span><span class="person">' +
+    name +
+    "</span></span>"
+  )
+}
+function tags(a) {
+  return (
+    '<span class="tags">' +
+    a
+      .map(
+        (v) => '<span class="tag"><i class="dot" style="color:var(--' + labels[v] + ')"></i>' + v + "</span>",
+      )
+      .join("") +
+    "</span>"
+  )
+}
+function theme(t) {
+  document.documentElement.dataset.theme = t
+  let next = t === "dark" ? "切换浅色模式" : "切换深色模式"
+  $("#theme").innerHTML = icon(t === "dark" ? "sun" : "moon")
+  $("#theme").title = next
+  $("#theme").setAttribute("aria-label", next)
+}
+theme(read(T) === "light" ? "light" : "dark")
+$("#theme").onclick = () => {
+  theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")
+  write(T, document.documentElement.dataset.theme)
+}
+$("#projectMark").innerHTML = icon("folder")
+$("#searchMark").innerHTML = icon("search")
+$("#back").innerHTML = icon("arrow") + "返回 Issues"
+const filters = [
+  ["全部", () => true, "list"],
+  ["进行中", (x) => x.status === "In Progress", "progress"],
+  ["高优先级", (x) => ["High", "Urgent"].includes(x.priority), "urgent"],
+]
+let filter = 0,
+  active = null,
+  last = null,
+  scrollYList = 0
+const folded = new Set(),
+  drafts = {}
+function list() {
+  const q = $("#query").value.trim().toLowerCase(),
+    base = issues.filter((x) =>
+      [x.id, x.title, ...x.tags, people[x.person][0]].join(" ").toLowerCase().includes(q),
+    ),
+    rows = base.filter(filters[filter][1])
+  $("#summary").innerHTML =
+    '<div class="metric"><span>状态分布</span><b class="mono">' +
+    issues.length +
+    ' ISSUES</b></div><div class="strip" aria-hidden="true">' +
+    Object.entries(states)
+      .flatMap(([s, [, c]]) =>
+        issues.filter((x) => x.status === s).map(() => '<i style="background:var(--' + c + ')"></i>'),
+      )
+      .join("") +
+    '</div><div class="legend">' +
+    Object.entries(states)
+      .map(([s, [, c, l]]) => {
+        let n = issues.filter((x) => x.status === s).length
+        return n ? '<span><i class="dot" style="color:var(--' + c + ')"></i>' + l + " " + n + "</span>" : ""
+      })
+      .join("") +
+    "</div>"
+  $("#filters").innerHTML = filters
+    .map(
+      ([name, test, ic], i) =>
+        '<button class="filter" data-f="' +
+        i +
+        '" aria-pressed="' +
+        (i === filter) +
+        '">' +
+        icon(ic) +
+        name +
+        '<span class="count">' +
+        base.filter(test).length +
+        "</span></button>",
+    )
+    .join("")
+  $("#groups").innerHTML =
+    Object.keys(states)
+      .map((s) => {
+        const items = rows.filter((x) => x.status === s)
+        if (!items.length) return ""
+        return (
+          '<section class="block" data-od-id="group-' +
+          states[s][0] +
+          '"><h2><button class="group" data-group="' +
+          s +
+          '" aria-expanded="' +
+          !folded.has(s) +
+          '">' +
+          state(s) +
+          s +
+          '<span class="count">' +
+          items.length +
+          '</span><span class="fold">' +
+          icon("chev") +
+          "</span></button></h2>" +
+          (!folded.has(s)
+            ? items
+                .map(
+                  (x) =>
+                    '<button type="button" class="row grid" data-issue="' +
+                    x.id +
+                    '" aria-label="' +
+                    x.id +
+                    " " +
+                    x.title +
+                    '"><span title="' +
+                    s +
+                    '">' +
+                    state(s) +
+                    '</span><span class="id mono">' +
+                    x.id +
+                    '</span><span class="title" title="' +
+                    x.title +
+                    '">' +
+                    x.title +
+                    "</span>" +
+                    tags(x.tags) +
+                    '<span class="priority" title="' +
+                    x.priority +
+                    '">' +
+                    prio(x.priority) +
+                    '<span class="pname">' +
+                    x.priority +
+                    "</span></span>" +
+                    who(x.person) +
+                    '<time class="date" title="' +
+                    stamp(x.updated, true) +
+                    '">' +
+                    stamp(x.updated) +
+                    "</time></button>",
+                )
+                .join("")
+            : "") +
+          "</section>"
+        )
+      })
+      .join("") ||
+    '<div class="empty"><h2>没有匹配的 Issue</h2><p>试试其他编号、标题或负责人。</p><button id="reset">清除搜索与筛选</button></div>'
+  $("#result").textContent = "显示 " + rows.length + " / " + issues.length + " 条 Issue · 本地示例"
+}
+function select(x, field, values, mark) {
+  let label = field === "status" ? "Status" : "Priority"
+  return (
+    '<div class="edit"><span>' +
+    mark +
+    '</span><select aria-label="' +
+    label +
+    '" id="' +
+    field +
+    '">' +
+    values.map((v) => "<option " + (v === x[field] ? "selected" : "") + ">" + v + "</option>").join("") +
+    "</select>" +
+    icon("chev") +
+    "</div>"
+  )
+}
+function prop(k, v, extra = "") {
+  return '<div class="prop ' + extra + '"><dt>' + k + "</dt><dd>" + v + "</dd></div>"
+}
+function detail() {
+  const x = active
+  $("#crumbId").textContent = x.id
+  $("#content").innerHTML =
+    '<div class="detail"><article><div class="meta mono">' +
+    state(x.status) +
+    x.id +
+    '</div><h1 tabindex="-1" id="issueTitle">' +
+    x.title +
+    '</h1><div class="description"><p>' +
+    x.desc +
+    "</p><p>" +
+    x.goal +
+    '</p></div><div class="section-title"><h2>子任务</h2><span class="count-label">' +
+    x.checks.filter(Boolean).length +
+    " / " +
+    x.tasks.length +
+    "</span></div>" +
+    x.tasks
+      .map(
+        (v, i) =>
+          '<label class="check"><input id="sub' +
+          i +
+          '" type="checkbox" data-sub="' +
+          i +
+          '" ' +
+          (x.checks[i] ? "checked" : "") +
+          "><span>" +
+          v +
+          "</span></label>",
+      )
+      .join("") +
+    '<div class="section-title"><h2>活动与评论</h2></div><div id="logs"><div class="log"><i class="dot"></i><span>' +
+    people[x.person][0] +
+    " 创建了此 Issue，状态为 " +
+    x.initial +
+    "</span><time>" +
+    stamp(x.created, true) +
+    "</time></div>" +
+    x.events
+      .map(
+        (e) =>
+          '<div class="log"><i class="dot"></i><span class="message">' +
+          esc(e.text) +
+          "</span><time>" +
+          stamp(e.at, true) +
+          "</time></div>",
+      )
+      .join("") +
+    '</div><form id="commentForm" class="composer"><textarea id="comment" aria-label="评论内容" maxlength="2000" placeholder="写下评论…">' +
+    esc(drafts[x.id] || "") +
+    '</textarea><button class="send" ' +
+    (!(drafts[x.id] || "").trim() ? "disabled" : "") +
+    '>发送评论</button></form></article><aside aria-label="Issue 属性"><div class="over">ISSUE PROPERTIES</div><h2 style="margin-top:6px">属性</h2><dl>' +
+    prop("Status", select(x, "status", Object.keys(states), state(x.status))) +
+    prop("Priority", select(x, "priority", levels, prio(x.priority))) +
+    prop("Assignee", who(x.person)) +
+    prop("Labels", tags(x.tags)) +
+    prop("Project", '<span class="key">' + icon("folder") + "核心平台</span>", "sep") +
+    prop("Created", "<time>" + stamp(x.created, true) + "</time>") +
+    prop("Updated", "<time>" + stamp(x.updated, true) + "</time>") +
+    "</dl></aside></div>"
+}
+function change(text, focus) {
+  active.updated = new Date().toISOString()
+  active.events.push({text, at: active.updated})
+  save()
+  detail()
+  if (focus) document.getElementById(focus)?.focus({preventScroll: true})
+}
+function showIssue(id) {
+  const prev = active
+  active = issues.find((x) => x.id === id) || null
+  if (active && !prev) scrollYList = window.scrollY
+  $("#reader").hidden = !active
+  $("#list").hidden = !!active
+  document.title = (active ? active.id + " · " + active.title : "Issues") + " · Yolu"
+  if (active) {
+    last = active.id
+    detail()
+    window.scrollTo(0, 0)
+    $("#issueTitle").focus({preventScroll: true})
+  } else {
+    list()
+    if (prev) {
+      window.scrollTo(0, scrollYList)
+      document.querySelector('.row[data-issue="' + last + '"]')?.focus({preventScroll: true})
+    }
+  }
+}
+// Embedded previews may have an opaque origin or an about:srcdoc address.
+// Rendering a view never requires permission to change the document URL.
+let useHistory = window.self === window.top && ["file:", "http:", "https:"].includes(location.protocol)
+function navigate(id, replace = false) {
+  showIssue(id)
+  if (!useHistory) return
+  try {
+    const url = new URL(location.href)
+    url.hash = id || ""
+    if (replace) history.replaceState(null, "", url)
+    else history.pushState({fromIssues: true}, "", url)
+  } catch {
+    useHistory = false
+  }
+}
+window.addEventListener("hashchange", () => {
+  if (useHistory) showIssue(location.hash.slice(1))
+})
+$("#back").onclick = () => {
+  if (useHistory && history.state?.fromIssues) history.back()
+  else navigate(null, true)
+}
+$("#groups").addEventListener("click", (e) => {
+  let g = e.target.closest("[data-group]"),
+    a = e.target.closest(".row")
+  if (g) {
+    let s = g.dataset.group
+    folded.has(s) ? folded.delete(s) : folded.add(s)
+    list()
+    document.querySelector('[data-group="' + s + '"]').focus({preventScroll: true})
+  } else if (a) {
+    navigate(a.dataset.issue)
+  } else if (e.target.closest("#reset")) {
+    filter = 0
+    $("#query").value = ""
+    list()
+    $("#query").focus()
+  }
+})
+$("#filters").onclick = (e) => {
+  let b = e.target.closest("[data-f]")
+  if (b) {
+    filter = Number(b.dataset.f)
+    list()
+    document.querySelector('[data-f="' + filter + '"]').focus({preventScroll: true})
+  }
+}
+$("#query").oninput = () => {
+  if (active) {
+    navigate(null, true)
+    $("#query").focus()
+  } else list()
+}
+$("#content").addEventListener("change", (e) => {
+  let t = e.target
+  if (["status", "priority"].includes(t.id)) {
+    let old = active[t.id]
+    active[t.id] = t.value
+    change("你将" + (t.id === "status" ? "状态" : "优先级") + "从 " + old + " 改为 " + t.value, t.id)
+  } else if (t.matches("[data-sub]")) {
+    let i = Number(t.dataset.sub)
+    active.checks[i] = t.checked
+    change("你" + (t.checked ? "完成" : "重新打开") + "了子任务「" + active.tasks[i] + "」", t.id)
+  }
+})
+$("#content").addEventListener("input", (e) => {
+  if (e.target.id === "comment") {
+    drafts[active.id] = e.target.value
+    $(".send").disabled = !e.target.value.trim()
+  }
+})
+$("#content").addEventListener("submit", (e) => {
+  e.preventDefault()
+  let v = $("#comment").value.trim()
+  if (!v) return
+  drafts[active.id] = ""
+  change("你评论了：" + v, "comment")
+})
+document.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === "/" && !e.target.matches("input,textarea,select")) {
+    e.preventDefault()
+    $("#query").focus()
+  }
+  if (e.key === "Escape") {
+    if (e.target === $("#query")) {
+      $("#query").blur()
+    } else if (active && !e.target.matches("textarea,select")) $("#back").click()
+  }
+})
+showIssue(location.hash.slice(1))
+</script>
+</body></html>

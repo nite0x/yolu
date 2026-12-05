@@ -1968,6 +1968,38 @@ test('searchable native fields preserve disabled state, validation and controlle
   assert.equal(h.document.activeElement, trigger);
 });
 
+test('sidebar refresh failures leave cached rows usable without exposing provider errors', async t => {
+  const host = pageHost(t), h = await harness(t,false,{pageHost:host.window});
+  const post = data => h.window.dispatchEvent(new h.window.MessageEvent('message',{source:host.window,origin:'http://localhost:4317',data}));
+  post({type:'workhub:page-navigation'});
+  post({type:'workhub:page-restore',active:true,snapshot:{route:'/sessions',environment:'local',conversation:{scope:{kind:'all'},pane:'list'}}});
+  await settle(); await settle();
+  let now = h.window.Date.now();
+  h.window.Date.now = () => now;
+  for (const provider of ['agy','codex-cloud',null]) {
+    h.setIntercept(url => url.startsWith('/api/sessions?') ? {ok:!!provider,json:async()=>({sessions:provider ? h.sessions : [],error:'fixture failure',error_provider:provider})} : undefined);
+    now += 11000;
+    // Let the real polling path run, without waiting for the ten-second timer.
+    await h.window.refresh(); await settle();
+    const view = h.window.WorkHubConversations.current;
+    assert.match(provider === 'codex-cloud' ? view.cloudErrors.get('local') : view.error, /fixture failure/);
+    assert(h.$('[data-conversation-session="session-1"]'));
+    assert.equal(h.$('#sessionBrowserError').hidden,true);
+    assert.equal(h.$('#sessionCloudWarning').hidden,true);
+    assert.doesNotMatch(h.$('#sessionBrowserCount').getAttribute('aria-label'),/部分结果未更新/);
+  }
+  h.setIntercept(() => undefined);
+  const before = h.requests.length;
+  h.$('#sessionScopePicker').open = true;
+  await new Promise(resolve => h.$('#sessionScopePicker').addEventListener('toggle',resolve,{once:true}));
+  assert.equal(h.$('#sessionSidebarRefresh').hidden,false);
+  h.click('#sessionSidebarRefresh'); await settle();
+  h.$('#sessionScopePicker').open = false;
+  await new Promise(resolve => h.$('#sessionScopePicker').addEventListener('toggle',resolve,{once:true}));
+  assert(h.requests.slice(before).some(r => r.url.startsWith('/api/sessions?') && r.url.includes('refresh=1')));
+  assert(h.$('[data-conversation-session="session-1"]'));
+});
+
 test('cloud discovery warnings keep local rows and open details stable through retries', async t => {
   const h = await harness(t, true, {route:'/sessions'});
   const response = error => ({ok:true, json:async()=>({sessions:h.sessions, ...(error ? {error_provider:'codex-cloud',error} : {})})});

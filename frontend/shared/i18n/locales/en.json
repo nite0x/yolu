@@ -2522,5 +2522,21 @@
   "我已检查项目现有 Worktree，并确认需要新的准备操作。": "I checked existing project worktrees and confirm a new preparation attempt is needed.",
   "使用新的准备请求": "Use a new preparation request",
   "继承自父任务": "Inherited from parent task",
-  "仅更新此子任务的需求快照": "Update this subtask snapshot only"
+  "仅更新此子任务的需求快照": "Update this subtask snapshot only",
+  "收起伴随面板": "Collapse companion panel",
+  "展开伴随面板": "Open companion panel",
+  "快捷操作": "Quick actions",
+  "{0} 个进行中": "{0} active",
+  "右侧伴随查看": "Open alongside chat",
+  "全屏打开": "Open full page",
+  "任务对话": "Task conversations",
+  "任务对话（{0}）": "Task conversations ({0})",
+  "任务对话（{0} 进行中）": "Task conversations ({0} active)",
+  "并行查看 ({0})": "View in split ({0})",
+  "在对话区查看": "View in conversations",
+  "启动执行或分析规划后，这里会集中显示该任务下进行中的对话，并支持一键并行分屏查看。": "Start execution or planning to see active task conversations here and open them side by side.",
+  "分析规划": "Planning",
+  "任务执行": "Execution",
+  "分屏打开：{0}": "Open in split pane: {0}",
+  "加入分屏": "Add to split view"
 }

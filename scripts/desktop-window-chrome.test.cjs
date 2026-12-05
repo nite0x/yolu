@@ -256,10 +256,10 @@ test('the shared sidebar toolbar removes utilities while retaining destinations,
     assert.equal(controls.querySelector('img[src="/yolu.svg"]'), null);
     const navigation = controls.querySelector('.window-destinations');
     const destinations = [...navigation.querySelectorAll('button')];
-    assert.deepEqual(destinations.map(button => button.dataset.view), ['projects','issues','tasks']);
-    assert(destinations.every(button => button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent));
+    assert.deepEqual(destinations.map(button => button.dataset.view), ['sessions','projects','issues','tasks']);
+    assert(destinations.every(button => button.querySelector('svg') && button.getAttribute('aria-label') && button.querySelector('.window-nav-label')?.textContent));
     assert.equal(navigation.querySelector('[aria-current="page"]').dataset.view, 'projects');
-    destinations[1].click();
+    destinations[2].click();
     assert.deepEqual(navigated, ['issues']);
     const settingsButton = controls.querySelector('.window-sidebar-footer [data-view="settings"]');
     assert(settingsButton && settingsButton.querySelector('svg') && settingsButton.getAttribute('aria-label') === '设置');
@@ -270,7 +270,7 @@ test('the shared sidebar toolbar removes utilities while retaining destinations,
     controls.querySelector('.window-sidebar-footer [data-view="settings"]').click();
     assert.deepEqual(navigated, ['issues', 'settings', 'sessions']);
     render(true, 'projects');
-    doc.querySelector('.window-conversation-actions button').click();
+    doc.querySelector('.window-conversation-actions button[aria-label="新建对话"]').click();
     assert.deepEqual(drafts,['current']);
     const toggle = doc.querySelector('.window-sidebar-toggle');
     assert.equal(toggle.getAttribute('aria-expanded'), 'true');

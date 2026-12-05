@@ -59,7 +59,8 @@ export interface PageMessages {
   'workhub:global-search': object
   'workhub:terminals-changed': object
   'workhub:page-state': {snapshot: PageSnapshot}
-  'workhub:page-open': {snapshot: PageSnapshot; placement?: 'current' | 'split'; create?: boolean}
+  'workhub:page-open': {snapshot: PageSnapshot; placement?: 'current' | 'split'; create?: boolean; target?: 'main' | 'side'; dockResource?: PageSnapshot}
+  'workhub:conversations-open': {snapshots: PageSnapshot[]; dockResource?: PageSnapshot}
   'workhub:conversation-select': {snapshot: PageSnapshot; initial?: boolean}
   'workhub:conversation-add': {snapshot: PageSnapshot}
   'workhub:conversation-kind': {snapshot: PageSnapshot; kind: 'ui' | 'terminal' | 'cloud'}
@@ -117,7 +118,8 @@ export function readPageMessage(value: unknown): PageMessage | null {
     case 'workhub:page-closing': case 'workhub:page-navigation': case 'workhub:global-search': case 'workhub:terminals-changed': valid = true; break
     case 'workhub:page-state': case 'workhub:conversation-add': valid = snapshot(); break
     case 'workhub:conversation-select': valid = snapshot() && optional(value.initial, bool); break
-    case 'workhub:page-open': valid = snapshot() && optional(value.placement, v => v === 'current' || v === 'split') && optional(value.create, bool); break
+    case 'workhub:page-open': valid = snapshot() && optional(value.placement, v => v === 'current' || v === 'split') && optional(value.create, bool) && optional(value.target, v => v === 'main' || v === 'side') && optional(value.dockResource, isPageSnapshot); break
+    case 'workhub:conversations-open': valid = Array.isArray(value.snapshots) && value.snapshots.length > 0 && value.snapshots.length <= 6 && value.snapshots.every(isPageSnapshot) && optional(value.dockResource, isPageSnapshot); break
     case 'workhub:conversation-kind': valid = snapshot() && (value.kind === 'ui' || value.kind === 'terminal' || value.kind === 'cloud'); break
     case 'workhub:page-restore': valid = snapshot() && bool(value.active); break
     case 'workhub:page-active': valid = bool(value.active); break

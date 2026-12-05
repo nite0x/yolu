@@ -297,6 +297,28 @@ test("an old in-flight poll cannot replace a newly accepted turn", async () => {
   c.disconnect();
 });
 
+test("a fresh idle poll releases a retained busy conversation after the completed run expires", async t => {
+  let chat = running("expired");
+  const states: string[] = [];
+  const final = {id:"reply", turn_id:"turn", kind:"assistant", text:"Saved final reply"};
+  const c = setup(async path => (path.startsWith("/api/sessions/thread/history")
+    ? {session, entries: chat.busy ? [] : [final]}
+    : chat) as any);
+  t.after(() => c.dispose());
+  c.options.activity = (_, state) => states.push(state.status);
+  c.connect();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.getSnapshot().chat.busy, true);
+
+  c.disconnect();
+  chat = idleChat();
+  c.connect();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.getSnapshot().chat.busy, false);
+  assert.deepEqual(c.getSnapshot().entries, [final]);
+  assert.deepEqual(states, ["running", "idle"]);
+});
+
 test("opening an idle existing conversation needs no previous submitted draft", async () => {
  Object.assign(globalThis,{document:{hidden:false}});
  const c=setup(async path => (path.endsWith("/history") ? {session,entries:[]} : idleChat()) as any);

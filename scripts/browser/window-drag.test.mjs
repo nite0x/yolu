@@ -168,9 +168,18 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} separa
     }
     // Resource header blank space uses the same top-20px rule. Tabs retain
     // their controls, and no additional strip changes their position.
-    await page.locator('.window-destinations [data-view="projects"]').click();
+    const companionSource = readers.first().contentFrame();
+    const details = companionSource.locator('.chat-workspace-context');
+    if ((await details.getAttribute('open')) === null) {
+      await details.locator('> summary').click();
+    }
+    await companionSource.locator('.session-dir-quick-action').first().click();
     const tabs = page.locator('.right-panel-tabs');
     await expect(tabs).toBeVisible();
+    await expect.poll(async () => {
+      const box = await page.locator('#workspaceRightPanel').boundingBox();
+      return !!box && box.x >= 0 && box.x + box.width <= width + 1;
+    }).toBe(true);
     assert.equal(Math.round((await page.locator('.right-panel-header').boundingBox()).height), 36);
     const strip = await tabs.boundingBox();
     const beforeResource = await commands();

@@ -7,10 +7,14 @@ export interface TaskPageContext {
   environment: string
   route: string
   active: boolean
+  surface?: "main" | "side"
   projects: Project[]
   publishTitle?: (title: string) => void
   navigate: (route: string) => void
-  openConversation: (id: string) => void
+  openConversation: (id: string, options?: {placement?: "current" | "split"; dockTask?: {id: string; title: string}}) => void
+  openTaskWorkspace?: (task: {id: string; title: string}, conversationIds: string[]) => void
+  dockInSidePanel?: (route: string, title?: string) => void
+  openInMainPage?: (route: string, title?: string) => void
 }
 export interface Task {
   id: string

@@ -333,7 +333,7 @@ export class ChatController {
       }
     }
   }
-  private apply(chat: ChatState) {
+  private apply(chat: ChatState, polledFrom?: ChatState) {
     const previous = this.snapshot.chat;
     if (this.snapshot.provider === "agy") for (const id of chat.accepted_inputs || []) this.removeEcho(id);
     if (chat.prediction && (chat.prediction.source_turn_id === this.dismissedPredictionTurn || this.snapshot.draft || this.draftAttachments.length)) {
@@ -341,7 +341,10 @@ export class ChatController {
       chat = {...chat, prediction: undefined};
     }
     if (!chat.busy && chat.id === this.handoffID) this.handoffID = undefined;
-    if (previous.busy && !chat.id && !previous.external && !chat.external) return;
+    // After a completed run expires, /chat returns idle without a run ID.
+    // Trust that transition only if the poll still describes the state it observed.
+    if (previous.busy && !chat.id && !previous.external && !chat.external &&
+      !(chat.status === "idle" && !chat.busy && polledFrom === previous)) return;
     if (chat.id === previous.id && (chat.revision || 0) < (previous.revision || 0)) return;
     const pendingQuestions = new Set(chat.approvals.filter(a => a.kind === "questions").map(a => JSON.stringify([chat.id, a.id])));
     for (const key of this.questionDrafts.keys()) if (!key.startsWith('["async",') && (!chat.busy || !pendingQuestions.has(key))) this.questionDrafts.delete(key);
@@ -373,12 +376,12 @@ export class ChatController {
     if (this.options.readOnly || !this.snapshot.session || !this.connected || this.polling || !this.visible()) return;
     const generation = this.generation;
     this.polling = true;
-    const observedRun = this.snapshot.chat.id;
+    const observed = this.snapshot.chat;
     try {
       const chat = await this.options.request<ChatState>(`${this.base()}/chat`, {signal: this.readAbort?.signal});
-      if (generation === this.generation && (this.snapshot.chat.id === observedRun || chat.id === this.snapshot.chat.id)) {
+      if (generation === this.generation && (this.snapshot.chat.id === observed.id || chat.id === this.snapshot.chat.id)) {
         this.connectionRecovered();
-        this.apply(chat);
+        this.apply(chat, observed);
       }
     } catch (error) { if (generation === this.generation && !this.readAbort?.signal.aborted) this.connectionFailed(uiText("状态读取失败：") + (error as Error).message); }
     finally { if (generation === this.generation) this.polling = false; }

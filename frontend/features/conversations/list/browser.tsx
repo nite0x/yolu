@@ -82,6 +82,7 @@ export function SessionBrowser() {
             <div id="sessionStatusFilters" className="session-status-filters" role="group" aria-label={uiText("按对话状态筛选")}>{[["all", uiText("全部")], ["running", uiText("进行中")], ["waiting", uiText("待确认")], ["unread", uiText("未读")]].map(([value, label]) => <button key={value} type="button" data-conversation-status={value} aria-pressed={value === "all"}>{label}<span data-status-count={value} hidden /></button>)}</div>
             <Button type="button" variant="ghost" size="sm" id="sessionClearFilters" data-conversation-action="clear-filters" hidden>{uiText("清除筛选")}</Button>
           </div>
+            <Button type="button" variant="ghost" size="sm" id="sessionSidebarRefresh" data-conversation-action="refresh" hidden>{uiText("刷新对话列表")}</Button>
           </ListFilter>
         </>} actions={<>
           <span className="session-sidebar-group-control">

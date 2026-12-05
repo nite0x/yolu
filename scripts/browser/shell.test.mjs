@@ -19,10 +19,18 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} sideba
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/api/sessions?*', async route => {
+    if (new URL(route.request().url()).searchParams.has('cached')) return route.continue();
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({response,json:{...data,error_provider:'agy',error:'Authentication required'}});
+  });
   await page.goto(app.url);
   const toggle = page.locator('.window-sidebar-toggle');
   const nav = page.frameLocator('.workspace-navigation-frame');
   await expect(nav.locator('#sessionBrowserList')).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(() => nav.locator('#sessionBrowserList').evaluate(node => node.ownerDocument.defaultView.WorkHubConversations.current?.error)).toContain('Authentication required');
+  await expect(nav.locator('#sessionBrowserError')).toBeHidden();
   await nav.locator(`[data-conversation-session="${app.sessions[0].id}"]`).first().click();
   const reader = page.locator('iframe.workspace-page:visible');
   const editor = reader.contentFrame().locator('textarea.aui-composer-input');
@@ -41,7 +49,7 @@ for (const platform of ['browser', 'macos', 'windows']) test(`${platform} sideba
   await expect(nav.locator('.brand')).toBeHidden();
   await page.locator('.workspace-shared-list-resize').press('Home');
   await expect(page.locator('.workhub-window-drag')).toHaveCSS('width', '240px');
-  await expect(page.locator('.workhub-window-drag')).toHaveCSS('height', '36px');
+  await expect(page.locator('.workhub-window-drag')).toHaveCSS('height', '168px');
   await checkGeometry();
   await toggle.click();
   await expect(page.locator('.workspace-shared-navigation')).toBeHidden();
